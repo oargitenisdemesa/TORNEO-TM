@@ -327,20 +327,49 @@ function buildBracket(ids,fixed=0){
     for(let p=0;p<B;p++) for(let q=p+1;q<B;q++){
       if(!P[p]||!P[q]||grp(P[p])!==grp(P[q])) continue;
       let d=1; while((p>>d)!==(q>>d)) d++;   // ronda en la que se encontrarían (d=1 primera ronda)
-      sc+=2**(R-d);
+      sc+=(d===1?1000:0)+2**(R-d);   // la primera ronda pesa mucho más
     }
     return sc;
   };
-  let best=null,bestSc=Infinity;
-  for(let t=0;t<2000;t++){
-    const P=Array(B).fill(null);
-    for(let k=1;k<=fixed;k++) P[slotOf[k]]=ids[k-1];
-    const rnd=shuffle(ids.slice(fixed));
-    freeSlots.forEach((p,i)=>{ P[p]=rnd[i]; });
-    const sc=score(P);
-    if(sc<bestSc){ bestSc=sc; best=P; }
-    if(sc===0) break;
-  }
+  // Colocación determinista (sin sorteo): los cabezas de serie ocupan su posición del sembrado.
+  // Después, cada resto de clasificado, en orden de grupo y posición, ocupa la posición libre
+  // que deja más lejos a sus compañeros de grupo ya colocados (la ronda más tardía posible en la que se encuentran).
+  // Búsqueda con vuelta atrás (determinista): ningún jugador de un grupo se coloca en la misma
+  // primera ronda que un compañero. Si no hay solución, se relaja esa restricción y se avisa.
+  const meetRound=(p,q)=>{ let d=1; while((p>>d)!==(q>>d)) d++; return d; };
+  const order=ids.slice(fixed);
+  const best=Array(B).fill(null);
+  for(let k=1;k<=fixed;k++) best[slotOf[k]]=ids[k-1];
+  // Mitades: el 2.º del primer grupo va a la mitad de abajo, el del último a la de arriba, el 2.º del segundo a la de abajo, etc.
+  const G=S.groups.length;
+  const inward=[]; for(let lo=0,hi=G-1;lo<=hi;lo++,hi--){ inward.push(lo); if(hi!==lo) inward.push(hi); }
+  const bottomPref=id=>inward.indexOf(grp(id))%2===0;
+  const place=(strict)=>{
+    const free=[...freeSlots];
+    let steps=0;
+    const keyOf=(p,id)=>{
+      let mn=99, sum=0;
+      for(let q=0;q<B;q++) if(best[q]&&grp(best[q])===grp(id)){ const d=meetRound(p,q); mn=Math.min(mn,d); sum+=d; }
+      return [mn,sum];
+    };
+    const dfs=k=>{
+      if(k===order.length) return true;
+      if(strict && ++steps>200000) return false;
+      const id=order[k];
+      const pb=bottomPref(id);
+      const cands=free.map((p,idx)=>({p,idx,key:keyOf(p,id),pref:((p>=B/2)===pb)?0:1}))
+        .filter(c=>!(strict && best[c.p^1] && grp(best[c.p^1])===grp(id)))
+        .sort((a,b)=>(a.pref-b.pref)||(b.key[0]-a.key[0])||(b.key[1]-a.key[1])||(a.p-b.p));
+      for(const c of cands){
+        best[c.p]=id; free.splice(c.idx,1);
+        if(dfs(k+1)) return true;
+        free.splice(c.idx,0,c.p); best[c.p]=null;
+      }
+      return false;
+    };
+    return dfs(0);
+  };
+  if(!place(true)) place(false);
   const r0=[];
   for(let i=0;i<B/2;i++) r0.push({a:best[2*i],b:best[2*i+1],sa:null,sb:null,winner:null,bye:false});
   const rounds=[r0]; let size=B/4;
@@ -362,7 +391,11 @@ function createKO(){
   const {q,rest}=seedLists();
   S.koMain=buildBracket(q,S.groups.length);
   S.koCons=S.consolation?buildBracket(rest):null;
+  const gi=pid=>S.groups.findIndex(g=>g.players.includes(pid));
+  const cl=S.koMain[0].filter(m=>m.a&&m.b&&gi(m.a)===gi(m.b)).length;
   save(); renderAll(); tab('ko');
+  if(cl) msg(`Aviso: ${cl} cruce(s) de primera ronda con jugadores del mismo grupo. Con estos grupos no hay forma de evitarlo.`);
+  else msg('Eliminatorias creadas. Ningún cruce de primera ronda es del mismo grupo.');
 }
 function roundName(R){
   const p=R.length*2;
