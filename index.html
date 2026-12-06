@@ -94,7 +94,7 @@
 <!-- ============ GRUPOS ============ -->
 <section id="t-grupos" hidden>
   <h2>Fase de grupos</h2>
-  <p class="muted">Partidos a 11 puntos por juego. Gana el partido quien llegue a 3 juegos (máximo 5 juegos). Desempate: cara a cara, diferencia de juegos y sorteo.</p>
+  <p class="muted">Introduce cada partido juego a juego (ej.: 11-9 11-7 9-11 11-8). Gana quien llegue a 3 juegos (máximo 5). Desempate entre empatados: resultado entre ellos, cociente de juegos, cociente de puntos y sorteo.</p>
   <div id="groups"></div>
   <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
 </section>
@@ -102,7 +102,7 @@
 <!-- ============ ELIMINATORIAS ============ -->
 <section id="t-ko" hidden>
   <h2>Eliminatorias</h2>
-  <p class="muted">Orden de sembrado: el mejor clasificado del grupo 1 contra el peor clasificado del último grupo. Los byes van primero a los del grupo 1, luego al grupo 2, y así sucesivamente.</p>
+  <p class="muted">Los byes van a los primeros clasificados de cada grupo, por orden de grupo, y el cuadro reparte a los cabezas de serie para que no se crucen pronto. El 1.º del grupo 1 juega contra el último clasificado del último grupo.</p>
   <h3>Eliminatoria principal</h3>
   <div id="kom"></div>
   <h3 id="conshdr">Eliminatoria de peores</h3>
@@ -220,38 +220,63 @@ function generateGroups(){
 }
 function groupStats(gi){
   const G=S.groups[gi];
-  const rows=G.players.map(id=>({id,pj:0,pg:0,pp:0,gw:0,gl:0}));
+  const rows=G.players.map(id=>({id,pj:0,pg:0,pp:0,gw:0,gl:0,pw:0,pl:0}));
   const row=id=>rows.find(r=>r.id===id);
-  G.matches.filter(m=>m.sa!==null&&m.sb!==null).forEach(m=>{
+  const played=G.matches.filter(m=>m.sa!==null&&m.sb!==null);
+  played.forEach(m=>{
     const ra=row(m.a), rb=row(m.b);
-    ra.pj++; rb.pj++; ra.gw+=m.sa; ra.gl+=m.sb; rb.gw+=m.sb; rb.gl+=m.sa;
+    ra.pj++; rb.pj++;
+    ra.gw+=m.sa; ra.gl+=m.sb; rb.gw+=m.sb; rb.gl+=m.sa;
+    (m.games||[]).forEach(([x,y])=>{ ra.pw+=x; ra.pl+=y; rb.pw+=y; rb.pl+=x; });
     if(m.sa>m.sb){ ra.pg++; rb.pp++; } else { rb.pg++; ra.pp++; }
   });
-  rows.forEach(r=>r.diff=r.gw-r.gl);
+  const ratio=(w,l)=>l===0?(w>0?Infinity:0):w/l;
+  const cmp=(a,b)=>a>b?-1:a<b?1:0;
   rows.sort((x,y)=>y.pg-x.pg);
   const out=[]; let i=0;
   while(i<rows.length){
     let j=i; while(j<rows.length && rows[j].pg===rows[i].pg) j++;
     const chunk=rows.slice(i,j);
     if(chunk.length>1){
+      // Criterios entre empatados (ITTF): 1) resultado entre ellos, 2) cociente de juegos, 3) cociente de puntos, 4) sorteo
       const ids=new Set(chunk.map(r=>r.id));
-      chunk.forEach(r=>r.h2h=0);
-      G.matches.forEach(m=>{
-        if(m.sa===null||m.sb===null||!ids.has(m.a)||!ids.has(m.b)) return;
-        const w=m.sa>m.sb?m.a:m.b; chunk.find(r=>r.id===w).h2h++;
+      const h={}; chunk.forEach(r=>h[r.id]={w:0,gw:0,gl:0,pw:0,pl:0});
+      played.forEach(m=>{
+        if(!ids.has(m.a)||!ids.has(m.b)) return;
+        h[m.sa>m.sb?m.a:m.b].w++;
+        (m.games||[]).forEach(([x,y])=>{
+          h[m.a].gw+=x>y?1:0; h[m.a].gl+=x>y?0:1; h[m.b].gw+=y>x?1:0; h[m.b].gl+=y>x?0:1;
+          h[m.a].pw+=x; h[m.a].pl+=y; h[m.b].pw+=y; h[m.b].pl+=x;
+        });
       });
-      chunk.sort((x,y)=>y.h2h-x.h2h || y.diff-x.diff || G.draw[x.id]-G.draw[y.id]);
+      chunk.forEach(r=>{ const z=h[r.id]; r.h2h=z.w; r.hgr=ratio(z.gw,z.gl); r.hpr=ratio(z.pw,z.pl); });
+      chunk.sort((x,y)=>(y.h2h-x.h2h) || cmp(x.hgr,y.hgr) || cmp(x.hpr,y.hpr) || (G.draw[x.id]-G.draw[y.id]));
     }
     out.push(...chunk); i=j;
   }
   return out;
 }
 function groupDone(gi){ return S.groups[gi].matches.every(m=>m.sa!==null); }
+function parseGames(str){ const out=[]; const re=/(\d+)\s*[-:]\s*(\d+)/g; let x; while((x=re.exec(str))) out.push([+x[1],+x[2]]); return out; }
+function validGame(x,y){ const hi=Math.max(x,y), lo=Math.min(x,y); if(hi<11) return false; if(hi===11) return lo<=9; return hi-lo===2; }
+function checkMatch(str){
+  const gs=parseGames(str);
+  if(gs.length<3) return {ok:false,msg:'Introduce los juegos (ej.: 11-9 11-7 9-11 11-8). El partido termina al llegar a 3 juegos ganados.'};
+  let sa=0,sb=0;
+  for(let i=0;i<gs.length;i++){
+    const [x,y]=gs[i];
+    if(!validGame(x,y)) return {ok:false,msg:`El juego ${i+1} (${x}-${y}) no es válido: se gana a 11 con 2 puntos de ventaja, o a partir de 10-10 con diferencia de 2.`};
+    if(x>y) sa++; else sb++;
+    if((sa===3||sb===3)&&i<gs.length-1) return {ok:false,msg:'Hay juegos de más: el partido ya estaba decidido.'};
+  }
+  if(sa!==3&&sb!==3) return {ok:false,msg:'Ningún jugador ha llegado todavía a 3 juegos.'};
+  return {ok:true,gs,sa,sb};
+}
 function saveGroupMatch(gi,mi){
   const m=S.groups[gi].matches[mi];
-  const sa=+$(`ga-${gi}-${mi}`).value, sb=+$(`gb-${gi}-${mi}`).value;
-  if(!validGames(sa,sb)){ msg('Resultado no válido: el ganador debe llegar a 3 juegos y el perdedor tener 0, 1 o 2.'); return; }
-  m.sa=sa; m.sb=sb; save(); renderAll(); msg('Resultado guardado.');
+  const r=checkMatch($(`gg-${gi}-${mi}`).value);
+  if(!r.ok){ msg(r.msg); return; }
+  m.games=r.gs; m.sa=r.sa; m.sb=r.sb; save(); renderAll(); msg('Resultado guardado.');
 }
 function renderGroups(){
   if(!S.groups){ $('groups').innerHTML='<p class="muted">Aún no hay grupos. Genéralos en la pestaña Inscritos.</p>'; $('kohint').textContent=''; return; }
@@ -260,7 +285,7 @@ function renderGroups(){
     const matches=g.matches.map((m,mi)=>`
       <tr>
         <td>${esc(nm(m.a))}</td>
-        <td><select id="ga-${gi}-${mi}">${opts(m.sa)}</select> - <select id="gb-${gi}-${mi}">${opts(m.sb)}</select></td>
+        <td><input type="text" id="gg-${gi}-${mi}" size="26" value="${m.games?m.games.map(([x,y])=>x+'-'+y).join(' '):''}" placeholder="11-9 11-7 9-11 11-8"> <span class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</span></td>
         <td>${esc(nm(m.b))}</td>
         <td class="muted">Árbitro: ${m.ref?esc(nm(m.ref)):'—'}</td>
         <td class="noprint"><button class="s" onclick="saveGroupMatch(${gi},${mi})">Guardar</button></td>
@@ -303,10 +328,11 @@ function buildBracket(ids){
 }
 function seedLists(){
   const ST=S.groups.map((_,g)=>groupStats(g).map(r=>r.id));
-  // Orden por grupos: 1.º G1, 2.º G1, ..., 1.º G2, ... La ronda 1 empareja el primero con el último,
-  // así el 1.º del grupo 1 juega contra el último clasificado del último grupo, y el 2.º del grupo 1 contra el 1.º del último grupo.
+  // Orden por posición: primero los 1.os de cada grupo (por orden de grupo), luego los 2.os...
+  // Así los byes van a los primeros de grupo y el sembrado estándar hace que el 1.º del grupo 1 juegue contra el último clasificado del último grupo.
+  const maxLen=Math.max(...ST.map(a=>a.length));
   const q=[], rest=[];
-  ST.forEach(a=>a.forEach((id,pos)=>(pos<S.advance?q:rest).push(id)));
+  for(let pos=0;pos<maxLen;pos++) ST.forEach(a=>{ if(a[pos]) (pos<S.advance?q:rest).push(a[pos]); });
   return {q,rest};
 }
 function createKO(){
@@ -332,20 +358,20 @@ function matchCard(key,tree,r,i){
   if(!m.a&&!m.b) return `<div class="card muted">Por definir</div>`;
   if(!m.a||!m.b) return `<div class="card muted">Esperando rival (${esc(nm(m.a||m.b))})</div>`;
   const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
+  const val=m.games?m.games.map(([x,y])=>x+'-'+y).join(' '):'';
   return `<div class="card">
-    <div class="r ${m.winner===m.a?'win':''}"><span>${esc(nm(m.a))}</span><select id="ka-${key}-${r}-${i}">${opts(m.sa)}</select></div>
-    <div class="r ${m.winner===m.b?'win':''}"><span>${esc(nm(m.b))}</span><select id="kb-${key}-${r}-${i}">${opts(m.sb)}</select></div>
-    <div class="noprint"><button class="s" onclick="saveKO('${key}',${r},${i})">Guardar</button></div>
+    <div class="r ${m.winner===m.a?'win':''}"><span>${esc(nm(m.a))}</span></div>
+    <div class="r ${m.winner===m.b?'win':''}"><span>${esc(nm(m.b))}</span></div>
+    <div class="noprint"><input type="text" id="kg-${key}-${r}-${i}" size="20" value="${val}" placeholder="11-9 11-7 9-11 11-8"> <button class="s" onclick="saveKO('${key}',${r},${i})">Guardar</button></div>
+    <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
   </div>`;
 }
 function saveKO(key,r,i){
-  const tree=S[key===`main`?'koMain':'koCons'];
+  const tree=S[key==='main'?'koMain':'koCons'];
   const m=tree[r][i];
-  const va=$(`ka-${key}-${r}-${i}`).value, vb=$(`kb-${key}-${r}-${i}`).value;
-  if(va===''||vb===''){ msg('Introduce el resultado de los dos jugadores.'); return; }
-  const sa=+va, sb=+vb;
-  if(!validGames(sa,sb)){ msg('Resultado no válido: el ganador debe llegar a 3 juegos y el perdedor tener 0, 1 o 2.'); return; }
-  m.sa=sa; m.sb=sb; m.winner=sa>sb?m.a:m.b;
+  const res=checkMatch($(`kg-${key}-${r}-${i}`).value);
+  if(!res.ok){ msg(res.msg); return; }
+  m.games=res.gs; m.sa=res.sa; m.sb=res.sb; m.winner=res.sa>res.sb?m.a:m.b;
   propagate(tree); save(); renderAll(); msg('Resultado guardado.');
 }
 function renderKO(){
