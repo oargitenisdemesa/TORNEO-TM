@@ -313,15 +313,36 @@ function propagate(rounds){
     if(r+1<rounds.length){ rounds[r+1][i>>1][i%2?'b':'a']=m.winner||null; }
   }));
 }
-function buildBracket(ids){
+function buildBracket(ids,fixed=0){
+  // Sorteo tipo oficial: los 'fixed' primeros (cabezas de serie = primeros de grupo) mantienen su posición del sembrado;
+  // el resto se sortea al azar, buscando que los jugadores del mismo grupo se encuentren lo más tarde posible.
   const n=ids.length; if(n<2) return null;
   let B=2; while(B<n) B*=2;
-  const ord=seedOrder(B), r0=[];
-  for(let i=0;i<B/2;i++){
-    const a=ord[2*i]<=n?ids[ord[2*i]-1]:null;
-    const b=ord[2*i+1]<=n?ids[ord[2*i+1]-1]:null;
-    r0.push({a,b,sa:null,sb:null,winner:null,bye:false});
+  const R=Math.log2(B), ord=seedOrder(B);
+  const grp=id=>S.groups.findIndex(g=>g.players.includes(id));
+  const slotOf={}; ord.forEach((s,p)=>slotOf[s]=p);
+  const freeSlots=[]; for(let k=fixed+1;k<=n;k++) freeSlots.push(slotOf[k]);
+  const score=P=>{
+    let sc=0;
+    for(let p=0;p<B;p++) for(let q=p+1;q<B;q++){
+      if(!P[p]||!P[q]||grp(P[p])!==grp(P[q])) continue;
+      let d=1; while((p>>d)!==(q>>d)) d++;   // ronda en la que se encontrarían (d=1 primera ronda)
+      sc+=2**(R-d);
+    }
+    return sc;
+  };
+  let best=null,bestSc=Infinity;
+  for(let t=0;t<2000;t++){
+    const P=Array(B).fill(null);
+    for(let k=1;k<=fixed;k++) P[slotOf[k]]=ids[k-1];
+    const rnd=shuffle(ids.slice(fixed));
+    freeSlots.forEach((p,i)=>{ P[p]=rnd[i]; });
+    const sc=score(P);
+    if(sc<bestSc){ bestSc=sc; best=P; }
+    if(sc===0) break;
   }
+  const r0=[];
+  for(let i=0;i<B/2;i++) r0.push({a:best[2*i],b:best[2*i+1],sa:null,sb:null,winner:null,bye:false});
   const rounds=[r0]; let size=B/4;
   while(size>=1){ rounds.push(Array.from({length:size},()=>({a:null,b:null,sa:null,sb:null,winner:null,bye:false}))); size/=2; }
   propagate(rounds); return rounds;
@@ -339,7 +360,7 @@ function createKO(){
   if(!S.groups){ msg('Primero genera los grupos.'); return; }
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina la fase de grupos antes de crear las eliminatorias.'); return; }
   const {q,rest}=seedLists();
-  S.koMain=buildBracket(q);
+  S.koMain=buildBracket(q,S.groups.length);
   S.koCons=S.consolation?buildBracket(rest):null;
   save(); renderAll(); tab('ko');
 }
