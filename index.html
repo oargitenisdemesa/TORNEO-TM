@@ -337,7 +337,26 @@ function buildBracket(ids,fixed=0){
   // Búsqueda con vuelta atrás (determinista): ningún jugador de un grupo se coloca en la misma
   // primera ronda que un compañero. Si no hay solución, se relaja esa restricción y se avisa.
   const meetRound=(p,q)=>{ let d=1; while((p>>d)!==(q>>d)) d++; return d; };
-  const order=ids.slice(fixed);
+  // Byes de los no primeros de grupo: primero los de los grupos más grandes; en empate, los mejores resultados;
+  // si siguen igual, el del grupo con número más bajo (grupo 1, luego 2...).
+  const nb=B-n;
+  const nonW=ids.slice(fixed);
+  const stOf={}; S.groups.forEach((_,gi)=>groupStats(gi).forEach(r=>stOf[r.id]=r));
+  const rGame=r=>r.gl===0?(r.gw>0?Infinity:0):r.gw/r.gl;
+  const rPoint=r=>r.pl===0?(r.pw>0?Infinity:0):r.pw/r.pl;
+  const cmpD=(a,b)=>a>b?-1:a<b?1:0;
+  const ranked=[...nonW].sort((x,y)=>{
+    const sx=stOf[x]||{pg:0,gw:0,gl:0,pw:0,pl:0}, sy=stOf[y]||{pg:0,gw:0,gl:0,pw:0,pl:0};
+    return (S.groups[grp(y)].players.length-S.groups[grp(x)].players.length)
+      || (sy.pg-sx.pg)
+      || cmpD(rGame(sx),rGame(sy))
+      || cmpD(rPoint(sx),rPoint(sy))
+      || (grp(x)-grp(y));
+  });
+  const byePlayers=ranked.slice(0,Math.max(0,nb-fixed));
+  const isBye=id=>byePlayers.includes(id);
+  const byeSlots=freeSlots.filter(p=>ord[p]<=nb);
+  const order=[...byePlayers, ...nonW.filter(id=>!isBye(id))];
   const best=Array(B).fill(null);
   for(let k=1;k<=fixed;k++) best[slotOf[k]]=ids[k-1];
   // Mitades: el 2.º del primer grupo va a la mitad de abajo, el del último a la de arriba, el 2.º del segundo a la de abajo, etc.
@@ -358,7 +377,7 @@ function buildBracket(ids,fixed=0){
       const id=order[k];
       const pb=bottomPref(id);
       const cands=free.map((p,idx)=>({p,idx,key:keyOf(p,id),pref:((p>=B/2)===pb)?0:1}))
-        .filter(c=>!(strict && best[c.p^1] && grp(best[c.p^1])===grp(id)))
+        .filter(c=>(isBye(id)===byeSlots.includes(c.p)) && !(strict && best[c.p^1] && grp(best[c.p^1])===grp(id)))
         .sort((a,b)=>(a.pref-b.pref)||(b.key[0]-a.key[0])||(b.key[1]-a.key[1])||(a.p-b.p));
       for(const c of cands){
         best[c.p]=id; free.splice(c.idx,1);
