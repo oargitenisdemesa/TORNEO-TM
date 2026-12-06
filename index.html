@@ -1,0 +1,385 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Torneo individual de tenis de mesa</title>
+<style>
+  :root { --c:#1f5fa8; --bg:#f4f6fa; --ok:#2e8b57; --line:#d8deea; }
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, sans-serif; margin:0; background:var(--bg); color:#1b2330; }
+  header { background:var(--c); color:#fff; padding:12px 16px; }
+  header h1 { margin:0; font-size:1.2rem; }
+  nav { display:flex; gap:6px; flex-wrap:wrap; padding:10px 16px; background:#fff; border-bottom:1px solid var(--line); }
+  nav button { border:1px solid var(--c); background:#fff; color:var(--c); padding:8px 12px; border-radius:6px; cursor:pointer; }
+  nav button.on { background:var(--c); color:#fff; }
+  main { padding:16px; max-width:1100px; margin:auto; }
+  section { background:#fff; border:1px solid var(--line); border-radius:8px; padding:16px; margin-bottom:16px; }
+  h2 { margin-top:0; font-size:1.1rem; }
+  h3 { margin:14px 0 6px; font-size:1rem; }
+  textarea { width:100%; min-height:140px; font:inherit; padding:8px; }
+  input[type=text], input[type=number] { font:inherit; padding:6px; }
+  button.p { background:var(--c); color:#fff; border:0; padding:8px 14px; border-radius:6px; cursor:pointer; margin:4px 4px 4px 0; }
+  button.s { background:#fff; color:var(--c); border:1px solid var(--c); padding:6px 10px; border-radius:6px; cursor:pointer; margin:2px; }
+  button.d { background:#fff; color:#b3261e; border:1px solid #b3261e; padding:4px 8px; border-radius:6px; cursor:pointer; }
+  table { width:100%; border-collapse:collapse; margin:6px 0 12px; font-size:.92rem; }
+  th, td { border-bottom:1px solid var(--line); padding:6px; text-align:left; }
+  th { background:#eef3fb; }
+  tr.q td { background:#e8f5ee; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; margin:8px 0; }
+  .muted { color:#66707f; font-size:.9rem; }
+  .msg { color:var(--c); font-weight:600; min-height:1.2em; margin:6px 0; }
+  .tree { display:flex; gap:14px; overflow-x:auto; align-items:stretch; padding-bottom:8px; }
+  .col { min-width:200px; display:flex; flex-direction:column; justify-content:space-around; gap:10px; }
+  .col h4 { margin:0; text-align:center; font-size:.9rem; color:var(--c); }
+  .card { border:1px solid var(--line); border-radius:6px; padding:6px; background:#fafbfd; font-size:.9rem; }
+  .card.bye { background:#f0f0f0; color:#555; }
+  .card .r { display:flex; justify-content:space-between; gap:6px; align-items:center; }
+  .card .r.win { font-weight:700; }
+  select { font:inherit; padding:2px; }
+  @media print {
+    .noprint { display:none !important; }
+    body { background:#fff; }
+    section { border:0; padding:0; page-break-inside:avoid; }
+    @page { size:A4 portrait; margin:12mm; }
+  }
+</style>
+</head>
+<body>
+<header><h1 id="title">Torneo individual de tenis de mesa</h1></header>
+<nav class="noprint">
+  <button data-t="inscritos" class="on" onclick="tab('inscritos')">1. Inscritos</button>
+  <button data-t="grupos" onclick="tab('grupos')">2. Grupos</button>
+  <button data-t="ko" onclick="tab('ko')">3. Eliminatorias</button>
+  <button onclick="window.print()">Imprimir / PDF</button>
+</nav>
+<main>
+
+<!-- ============ INSCRITOS ============ -->
+<section id="t-inscritos">
+  <h2>Inscritos</h2>
+  <p class="muted">Pega el grupo entero de una vez (un nombre por línea) o pega las celdas de tu hoja de cálculo. También puedes cargar un archivo de texto o CSV. Después marca las cabezas de serie con su número (1, 2, 3...) en la lista de abajo; el número de grupos será el de cabezas de serie.</p>
+  <textarea id="bulk" placeholder="Ana García&#10;Luis Pérez&#10;..."></textarea>
+  <div class="row">
+    <button class="p" onclick="addPlayers(parseNames($('bulk').value),false)">Añadir a la lista</button>
+    <button class="s" onclick="addPlayers(parseNames($('bulk').value),true)">Sustituir toda la lista</button>
+    <input type="file" id="file" accept=".txt,.csv,.tsv">
+  </div>
+  <div class="msg" id="msg"></div>
+
+  <h3>Ajustes</h3>
+  <div class="row">
+    <label>Nombre del torneo <input type="text" id="tname" size="32" onchange="setSetting('name',this.value)"></label>
+    <span class="muted" id="seedinfo"></span>
+    <label>Clasificados por grupo <input type="number" id="advance" min="1" max="8" onchange="setSetting('advance',+this.value)"></label>
+    <label><input type="checkbox" id="consol" onchange="setSetting('consolation',this.checked)"> Eliminatoria de peores (consolación)</label>
+  </div>
+
+  <h3>Lista (<span id="count">0</span>)</h3>
+  <table><thead><tr><th>#</th><th>Nombre</th><th></th></tr></thead><tbody id="plist"></tbody></table>
+
+  <div class="row">
+    <button class="p" onclick="generateGroups()">Generar grupos</button>
+    <span class="muted">Los sobrantes entran desde el último cabeza de serie hacia atrás.</span>
+  </div>
+
+  <h3>Copia de seguridad y reutilizar</h3>
+  <div class="row">
+    <button class="s" onclick="exportJSON()">Descargar torneo (.json)</button>
+    <input type="file" id="importFile" accept=".json" onchange="importJSON(event)">
+    <button class="d" onclick="newTournament()">Nuevo torneo (borra todo)</button>
+  </div>
+</section>
+
+<!-- ============ GRUPOS ============ -->
+<section id="t-grupos" hidden>
+  <h2>Fase de grupos</h2>
+  <p class="muted">Partidos a 11 puntos por juego. Gana el partido quien llegue a 3 juegos (máximo 5 juegos). Desempate: cara a cara, diferencia de juegos y sorteo.</p>
+  <div id="groups"></div>
+  <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
+</section>
+
+<!-- ============ ELIMINATORIAS ============ -->
+<section id="t-ko" hidden>
+  <h2>Eliminatorias</h2>
+  <p class="muted">Orden de sembrado: el mejor clasificado del grupo 1 contra el peor clasificado del último grupo. Los byes van primero a los del grupo 1, luego al grupo 2, y así sucesivamente.</p>
+  <h3>Eliminatoria principal</h3>
+  <div id="kom"></div>
+  <h3 id="conshdr">Eliminatoria de peores</h3>
+  <div id="kocw"></div>
+</section>
+
+</main>
+
+<script>
+const KEY='tm-torneo-v1';
+const DEF={name:'Torneo individual de tenis de mesa',seeds:4,advance:2,consolation:true,players:[],groups:null,koMain:null,koCons:null};
+let S=load();
+
+function load(){ try{ const d=JSON.parse(localStorage.getItem(KEY)); return d?{...structuredClone(DEF),...d}:structuredClone(DEF); }catch(e){ return structuredClone(DEF); } }
+function save(){ localStorage.setItem(KEY,JSON.stringify(S)); }
+function uid(){ return Math.random().toString(36).slice(2,9); }
+function $(id){ return document.getElementById(id); }
+function esc(s){ return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c])); }
+function nm(id){ const p=S.players.find(x=>x.id===id); return p?p.name:'—'; }
+function msg(t){ $('msg').textContent=t; }
+function shuffle(a){ a=[...a]; for(let i=a.length-1;i>0;i--){ const j=Math.floor(Math.random()*(i+1)); [a[i],a[j]]=[a[j],a[i]]; } return a; }
+function validGames(sa,sb){ return (sa===3&&sb>=0&&sb<=2)||(sb===3&&sa>=0&&sa<=2); }
+
+function tab(t){
+  document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=='t-'+t);
+  document.querySelectorAll('nav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+}
+
+/* ---------- Inscritos ---------- */
+function parseNames(text){
+  return text.split(/\r?\n/).map(l=>l.includes('\t')?l.split('\t')[0]:l).map(s=>s.trim()).filter(Boolean);
+}
+function addPlayers(names,replace){
+  if(S.groups && !confirm('Cambiar los inscritos borrará los grupos y los resultados. ¿Continuar?')) return;
+  if(replace) S.players=[];
+  const seen=new Set(S.players.map(p=>p.name.toLowerCase()));
+  let added=0,dup=0;
+  for(const n of names){
+    const k=n.toLowerCase();
+    if(seen.has(k)){ dup++; continue; }
+    seen.add(k); S.players.push({id:uid(),name:n}); added++;
+  }
+  S.groups=null; S.koMain=null; S.koCons=null;
+  save(); renderAll();
+  $('bulk').value='';
+  msg(`Añadidos ${added}${dup?` (${dup} repetidos ignorados)`:''}. Total: ${S.players.length}.`);
+}
+function removePlayer(id){
+  if(S.groups && !confirm('Quitar un inscrito borrará los grupos y los resultados. ¿Continuar?')) return;
+  S.players=S.players.filter(p=>p.id!==id);
+  S.groups=null; S.koMain=null; S.koCons=null;
+  save(); renderAll();
+}
+function setSetting(k,v){
+  if(S.groups && k==='advance' && !confirm('Cambiar este ajuste borrará los grupos y los resultados. ¿Continuar?')){ renderSettings(); return; }
+  S[k]=v; S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll();
+}
+function renderSettings(){
+  $('tname').value=S.name; $('advance').value=S.advance; $('consol').checked=S.consolation;
+  $('title').textContent=S.name; document.title=S.name;
+  const G=S.players.filter(p=>p.seed).length;
+  $('seedinfo').textContent=`Cabezas de serie marcadas: ${G} (= ${G} grupos)`;
+}
+function setSeed(id,val){
+  if(S.groups && !confirm('Cambiar las cabezas de serie borrará los grupos y los resultados. ¿Continuar?')){ renderPlayers(); return; }
+  const n=val===''?null:+val;
+  if(n) S.players.forEach(p=>{ if(p.seed===n) p.seed=null; });
+  const p=S.players.find(x=>x.id===id); if(p) p.seed=n;
+  S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll();
+}
+function renderPlayers(){
+  $('count').textContent=S.players.length;
+  const N=S.players.length;
+  const opts=(sel)=>['<option value="">–</option>',...Array.from({length:N},(_,k)=>k+1).map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
+  $('plist').innerHTML=S.players.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td><select onchange="setSeed('${p.id}',this.value)">${opts(p.seed)}</select></td><td class="noprint"><button class="d" onclick="removePlayer('${p.id}')">Quitar</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sin inscritos todavía.</td></tr>';
+  $('plist').parentElement.querySelector('thead tr').innerHTML='<th>#</th><th>Nombre</th><th>Cabeza de serie</th><th></th>';
+}
+
+/* ---------- Grupos ---------- */
+function orderNoBack(pairs){
+  const out=[], rest=[...pairs]; let last=new Set();
+  while(rest.length){
+    let i=rest.findIndex(m=>!m.some(p=>last.has(p))); if(i<0) i=0;
+    const m=rest.splice(i,1)[0]; out.push(m); last=new Set(m);
+  }
+  return out;
+}
+function generateGroups(){
+  const seeded=S.players.filter(p=>p.seed).sort((a,b)=>a.seed-b.seed);
+  const G=seeded.length, N=S.players.length;
+  if(G<1){ msg('Marca al menos una cabeza de serie (1, 2, 3...) en la lista.'); return; }
+  if(!seeded.every((p,i)=>p.seed===i+1)){ msg('Las cabezas de serie deben ser 1, 2, 3... sin saltos.'); return; }
+  if(N<2*G){ msg(`Necesitas al menos ${2*G} inscritos para ${G} grupo(s).`); return; }
+  if(S.groups && !confirm('Regenerar los grupos borrará los resultados actuales. ¿Continuar?')) return;
+  const base=Math.floor(N/G), extra=N%G;
+  const sizes=Array(G).fill(base);
+  for(let k=0;k<extra;k++) sizes[G-1-k]++;
+  const seeds=seeded.map(p=>p.id);
+  const rest=shuffle(S.players.filter(p=>!p.seed).map(p=>p.id));
+  const groups=seeds.map(id=>({players:[id],matches:[],draw:{}}));
+  let ri=0;
+  for(let g=0;g<G;g++) while(groups[g].players.length<sizes[g]) groups[g].players.push(rest[ri++]);
+  groups.forEach((g,gi)=>{
+    g.players.forEach(p=>g.draw[p]=Math.random());
+    const pairs=[];
+    for(let i=0;i<g.players.length;i++) for(let j=i+1;j<g.players.length;j++) pairs.push([g.players[i],g.players[j]]);
+    const refCount={}; g.players.forEach(p=>refCount[p]=0);
+    g.matches=orderNoBack(pairs).map(([a,b])=>{
+      const cands=g.players.filter(p=>p!==a&&p!==b).sort((x,y)=>refCount[x]-refCount[y]);
+      const ref=cands[0]||null; if(ref) refCount[ref]++;
+      return {id:uid(),a,b,sa:null,sb:null,ref};
+    });
+  });
+  S.groups=groups; S.koMain=null; S.koCons=null; save(); renderAll(); tab('grupos');
+}
+function groupStats(gi){
+  const G=S.groups[gi];
+  const rows=G.players.map(id=>({id,pj:0,pg:0,pp:0,gw:0,gl:0}));
+  const row=id=>rows.find(r=>r.id===id);
+  G.matches.filter(m=>m.sa!==null&&m.sb!==null).forEach(m=>{
+    const ra=row(m.a), rb=row(m.b);
+    ra.pj++; rb.pj++; ra.gw+=m.sa; ra.gl+=m.sb; rb.gw+=m.sb; rb.gl+=m.sa;
+    if(m.sa>m.sb){ ra.pg++; rb.pp++; } else { rb.pg++; ra.pp++; }
+  });
+  rows.forEach(r=>r.diff=r.gw-r.gl);
+  rows.sort((x,y)=>y.pg-x.pg);
+  const out=[]; let i=0;
+  while(i<rows.length){
+    let j=i; while(j<rows.length && rows[j].pg===rows[i].pg) j++;
+    const chunk=rows.slice(i,j);
+    if(chunk.length>1){
+      const ids=new Set(chunk.map(r=>r.id));
+      chunk.forEach(r=>r.h2h=0);
+      G.matches.forEach(m=>{
+        if(m.sa===null||m.sb===null||!ids.has(m.a)||!ids.has(m.b)) return;
+        const w=m.sa>m.sb?m.a:m.b; chunk.find(r=>r.id===w).h2h++;
+      });
+      chunk.sort((x,y)=>y.h2h-x.h2h || y.diff-x.diff || G.draw[x.id]-G.draw[y.id]);
+    }
+    out.push(...chunk); i=j;
+  }
+  return out;
+}
+function groupDone(gi){ return S.groups[gi].matches.every(m=>m.sa!==null); }
+function saveGroupMatch(gi,mi){
+  const m=S.groups[gi].matches[mi];
+  const sa=+$(`ga-${gi}-${mi}`).value, sb=+$(`gb-${gi}-${mi}`).value;
+  if(!validGames(sa,sb)){ msg('Resultado no válido: el ganador debe llegar a 3 juegos y el perdedor tener 0, 1 o 2.'); return; }
+  m.sa=sa; m.sb=sb; save(); renderAll(); msg('Resultado guardado.');
+}
+function renderGroups(){
+  if(!S.groups){ $('groups').innerHTML='<p class="muted">Aún no hay grupos. Genéralos en la pestaña Inscritos.</p>'; $('kohint').textContent=''; return; }
+  const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
+  $('groups').innerHTML=S.groups.map((g,gi)=>{
+    const matches=g.matches.map((m,mi)=>`
+      <tr>
+        <td>${esc(nm(m.a))}</td>
+        <td><select id="ga-${gi}-${mi}">${opts(m.sa)}</select> - <select id="gb-${gi}-${mi}">${opts(m.sb)}</select></td>
+        <td>${esc(nm(m.b))}</td>
+        <td class="muted">Árbitro: ${m.ref?esc(nm(m.ref)):'—'}</td>
+        <td class="noprint"><button class="s" onclick="saveGroupMatch(${gi},${mi})">Guardar</button></td>
+      </tr>`).join('');
+    const st=groupStats(gi);
+    const standings=st.map((r,pos)=>`<tr class="${pos<S.advance?'q':''}"><td>${pos+1}</td><td>${esc(nm(r.id))}</td><td>${r.pj}</td><td>${r.pg}</td><td>${r.pp}</td><td>${r.gw}</td><td>${r.gl}</td></tr>`).join('');
+    return `<h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span></h3>
+      <table><tbody>${matches}</tbody></table>
+      <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>`;
+  }).join('');
+  const done=S.groups.every((_,gi)=>groupDone(gi));
+  $('kohint').textContent=done?'Todos los grupos terminados.':'Quedan partidos de grupo por jugar.';
+}
+
+/* ---------- Eliminatorias ---------- */
+function seedOrder(B){ let o=[1]; while(o.length<B){ const n=o.length*2; o=o.flatMap(s=>[s,n+1-s]); } return o; }
+function propagate(rounds){
+  rounds.forEach((R,r)=>R.forEach((m,i)=>{
+    if(r===0){
+      if(m.a&&!m.b){ m.winner=m.a; m.bye=true; }
+      else if(!m.a&&m.b){ m.winner=m.b; m.bye=true; }
+      else m.bye=false;
+    }
+    if(m.winner && m.winner!==m.a && m.winner!==m.b){ m.winner=null; m.sa=null; m.sb=null; }
+    if(r+1<rounds.length){ rounds[r+1][i>>1][i%2?'b':'a']=m.winner||null; }
+  }));
+}
+function buildBracket(ids){
+  const n=ids.length; if(n<2) return null;
+  let B=2; while(B<n) B*=2;
+  const ord=seedOrder(B), r0=[];
+  for(let i=0;i<B/2;i++){
+    const a=ord[2*i]<=n?ids[ord[2*i]-1]:null;
+    const b=ord[2*i+1]<=n?ids[ord[2*i+1]-1]:null;
+    r0.push({a,b,sa:null,sb:null,winner:null,bye:false});
+  }
+  const rounds=[r0]; let size=B/4;
+  while(size>=1){ rounds.push(Array.from({length:size},()=>({a:null,b:null,sa:null,sb:null,winner:null,bye:false}))); size/=2; }
+  propagate(rounds); return rounds;
+}
+function seedLists(){
+  const ST=S.groups.map((_,g)=>groupStats(g).map(r=>r.id));
+  // Orden por grupos: 1.º G1, 2.º G1, ..., 1.º G2, ... La ronda 1 empareja el primero con el último,
+  // así el 1.º del grupo 1 juega contra el último clasificado del último grupo, y el 2.º del grupo 1 contra el 1.º del último grupo.
+  const q=[], rest=[];
+  ST.forEach(a=>a.forEach((id,pos)=>(pos<S.advance?q:rest).push(id)));
+  return {q,rest};
+}
+function createKO(){
+  if(!S.groups){ msg('Primero genera los grupos.'); return; }
+  if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina la fase de grupos antes de crear las eliminatorias.'); return; }
+  const {q,rest}=seedLists();
+  S.koMain=buildBracket(q);
+  S.koCons=S.consolation?buildBracket(rest):null;
+  save(); renderAll(); tab('ko');
+}
+function roundName(R){
+  const p=R.length*2;
+  return p===2?'Final':p===4?'Semifinales':p===8?'Cuartos':p===16?'Octavos':`Ronda de ${p}`;
+}
+function renderTree(key,tree){
+  if(!tree) return '<p class="muted">Sin generar.</p>';
+  const cols=tree.map((R,r)=>`<div class="col"><h4>${roundName(R)}</h4>${R.map((m,i)=>matchCard(key,tree,r,i)).join('')}</div>`).join('');
+  return `<div class="tree">${cols}</div>`;
+}
+function matchCard(key,tree,r,i){
+  const m=tree[r][i];
+  if(m.bye) return `<div class="card bye">${esc(nm(m.winner))} pasa (bye)</div>`;
+  if(!m.a&&!m.b) return `<div class="card muted">Por definir</div>`;
+  if(!m.a||!m.b) return `<div class="card muted">Esperando rival (${esc(nm(m.a||m.b))})</div>`;
+  const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
+  return `<div class="card">
+    <div class="r ${m.winner===m.a?'win':''}"><span>${esc(nm(m.a))}</span><select id="ka-${key}-${r}-${i}">${opts(m.sa)}</select></div>
+    <div class="r ${m.winner===m.b?'win':''}"><span>${esc(nm(m.b))}</span><select id="kb-${key}-${r}-${i}">${opts(m.sb)}</select></div>
+    <div class="noprint"><button class="s" onclick="saveKO('${key}',${r},${i})">Guardar</button></div>
+  </div>`;
+}
+function saveKO(key,r,i){
+  const tree=S[key===`main`?'koMain':'koCons'];
+  const m=tree[r][i];
+  const va=$(`ka-${key}-${r}-${i}`).value, vb=$(`kb-${key}-${r}-${i}`).value;
+  if(va===''||vb===''){ msg('Introduce el resultado de los dos jugadores.'); return; }
+  const sa=+va, sb=+vb;
+  if(!validGames(sa,sb)){ msg('Resultado no válido: el ganador debe llegar a 3 juegos y el perdedor tener 0, 1 o 2.'); return; }
+  m.sa=sa; m.sb=sb; m.winner=sa>sb?m.a:m.b;
+  propagate(tree); save(); renderAll(); msg('Resultado guardado.');
+}
+function renderKO(){
+  $('kom').innerHTML=renderTree('main',S.koMain);
+  $('conshdr').hidden=!S.consolation;
+  $('kocw').hidden=!S.consolation;
+  $('kocw').innerHTML=S.consolation?renderTree('cons',S.koCons):'';
+}
+
+/* ---------- Copia de seguridad ---------- */
+function exportJSON(){
+  const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=(S.name||'torneo').replace(/[^\w\- áéíóúñÁÉÍÓÚÑ]/g,'')+'.json'; a.click();
+}
+function importJSON(e){
+  const f=e.target.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ S={...structuredClone(DEF),...JSON.parse(r.result)}; save(); renderAll(); msg('Torneo importado.'); }catch(err){ msg('Archivo no válido.'); } };
+  r.readAsText(f);
+}
+function newTournament(){
+  if(!confirm('Esto borra inscritos, grupos y resultados. ¿Continuar?')) return;
+  S.players=[]; S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll(); msg('Nuevo torneo listo.');
+}
+
+function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); }
+
+$('file').addEventListener('change', async e=>{
+  const f=e.target.files[0]; if(!f) return;
+  $('bulk').value=await f.text(); msg('Archivo cargado. Pulsa "Añadir a la lista" o "Sustituir".');
+});
+renderAll();
+tab('inscritos');
+</script>
+</body>
+</html>
