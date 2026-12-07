@@ -37,10 +37,30 @@
   .card .r { display:flex; justify-content:space-between; gap:6px; align-items:center; }
   .card .r.win { font-weight:700; }
   select { font:inherit; padding:2px; }
+  .gblock { margin-bottom:8px; }
+  .games { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
+  .gm { display:inline-flex; align-items:center; gap:2px; background:#f7f9fd; border:1px solid var(--line); border-radius:6px; padding:3px 4px; }
+  .gm input { width:3.4em; text-align:center; font:inherit; font-size:1rem; padding:6px 2px; border:1px solid #c5cee0; border-radius:4px; }
+  .gm input:focus { outline:2px solid var(--c); border-color:var(--c); }
+  .gm span { color:#66707f; }
+  .gnum { font-size:.75rem; color:#66707f; width:100%; margin-bottom:1px; }
+  .mrow td { vertical-align:middle; }
+  .score { font-weight:700; min-width:3.5em; display:inline-block; text-align:center; }
+  .printonly { display:none; }
+  @media (max-width:600px){
+    .gm input { width:3em; }
+    .mrow td.names { font-size:.92rem; }
+  }
   @media print {
     .noprint { display:none !important; }
+    .printonly { display:block; }
     body { background:#fff; }
-    section { border:0; padding:0; page-break-inside:avoid; }
+    section { border:0; padding:0; margin:0; }
+    .gblock { break-after:page; page-break-after:always; break-inside:avoid; page-break-inside:avoid; margin:0; }
+    .gblock:last-child { break-after:auto; page-break-after:auto; }
+    .gm { border:1px solid #999; background:#fff; }
+    .gm input { border:1px solid #999; }
+    table { font-size:.85rem; }
     @page { size:A4 portrait; margin:12mm; }
   }
 </style>
@@ -261,7 +281,7 @@ function parseGames(str){ const out=[]; const re=/(\d+)\s*[-:]\s*(\d+)/g; let x;
 function validGame(x,y){ const hi=Math.max(x,y), lo=Math.min(x,y); if(hi<11) return false; if(hi===11) return lo<=9; return hi-lo===2; }
 function checkMatch(str){
   const gs=parseGames(str);
-  if(gs.length<3) return {ok:false,msg:'Introduce los juegos (ej.: 11-9 11-7 9-11 11-8). El partido termina al llegar a 3 juegos ganados.'};
+  if(gs.length<3) return {ok:false,incomplete:true,msg:'Introduce los juegos (ej.: 11-9 11-7 9-11 11-8). El partido termina al llegar a 3 juegos ganados.'};
   let sa=0,sb=0;
   for(let i=0;i<gs.length;i++){
     const [x,y]=gs[i];
@@ -269,32 +289,79 @@ function checkMatch(str){
     if(x>y) sa++; else sb++;
     if((sa===3||sb===3)&&i<gs.length-1) return {ok:false,msg:'Hay juegos de más: el partido ya estaba decidido.'};
   }
-  if(sa!==3&&sb!==3) return {ok:false,msg:'Ningún jugador ha llegado todavía a 3 juegos.'};
+  if(sa!==3&&sb!==3) return {ok:false,incomplete:true,msg:'Ningún jugador ha llegado todavía a 3 juegos.'};
   return {ok:true,gs,sa,sb};
 }
-function saveGroupMatch(gi,mi){
-  const m=S.groups[gi].matches[mi];
-  const r=checkMatch($(`gg-${gi}-${mi}`).value);
-  if(!r.ok){ msg(r.msg); return; }
-  m.games=r.gs; m.sa=r.sa; m.sb=r.sb; save(); renderAll(); msg('Resultado guardado.');
+/* Entrada de resultados por casillas: 5 juegos x 2 casillas (puntos A y B).
+   Se guarda sola en cuanto el partido es válido; el foco pasa al juego siguiente. */
+const GRID_COMMIT={};
+function gameGrid(id,games){
+  const gs=games||[];
+  let h=`<div class="games" data-grid="${id}">`;
+  for(let k=0;k<5;k++){
+    const g=gs[k]||[];
+    h+=`<div class="gm"><span class="gnum">Juego ${k+1}</span>`+
+       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-a${k}" value="${g[0]??''}" oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador A">`+
+       `<span>-</span>`+
+       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-b${k}" value="${g[1]??''}" oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador B">`+
+       `</div>`;
+  }
+  return h+'</div>';
 }
+function gridText(id){
+  const out=[];
+  for(let k=0;k<5;k++){
+    const a=$(`${id}-a${k}`), b=$(`${id}-b${k}`);
+    if(a&&b&&a.value!==''&&b.value!=='') out.push(a.value+'-'+b.value);
+  }
+  return out.join(' ');
+}
+function gridInput(id,k){
+  const a=$(`${id}-a${k}`), b=$(`${id}-b${k}`);
+  // Si el juego queda completo, saltar al siguiente juego vacío
+  if(a.value!==''&&b.value!==''&&document.activeElement===b){
+    for(let j=k+1;j<5;j++){
+      const na=$(`${id}-a${j}`);
+      if(na && na.value===''){ na.focus(); break; }
+    }
+  }
+  const focusId=document.activeElement&&document.activeElement.id;
+  const commit=GRID_COMMIT[id];
+  if(commit) commit(focusId);
+}
+function saveGroupMatch(gi,mi,focusId){
+  const m=S.groups[gi].matches[mi];
+  const id=`gg-${gi}-${mi}`;
+  const text=gridText(id);
+  if(text===''){ m.games=null; m.sa=null; m.sb=null; save(); renderAll(); restoreFocus(focusId); return; }
+  const r=checkMatch(text);
+  if(!r.ok){ if(!r.incomplete) msg(r.msg); else msg(''); return; }
+  m.games=r.gs; m.sa=r.sa; m.sb=r.sb; save(); renderAll(); restoreFocus(focusId); msg('Resultado guardado.');
+}
+function restoreFocus(fid){ if(fid && $(fid)) $(fid).focus(); }
 function renderGroups(){
   if(!S.groups){ $('groups').innerHTML='<p class="muted">Aún no hay grupos. Genéralos en la pestaña Inscritos.</p>'; $('kohint').textContent=''; return; }
   const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
   $('groups').innerHTML=S.groups.map((g,gi)=>{
-    const matches=g.matches.map((m,mi)=>`
-      <tr>
-        <td>${esc(nm(m.a))}</td>
-        <td><input type="text" id="gg-${gi}-${mi}" size="26" value="${m.games?m.games.map(([x,y])=>x+'-'+y).join(' '):''}" placeholder="11-9 11-7 9-11 11-8"> <span class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</span></td>
-        <td>${esc(nm(m.b))}</td>
-        <td class="muted">Árbitro: ${m.ref?esc(nm(m.ref)):'—'}</td>
-        <td class="noprint"><button class="s" onclick="saveGroupMatch(${gi},${mi})">Guardar</button></td>
-      </tr>`).join('');
+    const matches=g.matches.map((m,mi)=>{
+      const id=`gg-${gi}-${mi}`;
+      GRID_COMMIT[id]=fid=>saveGroupMatch(gi,mi,fid);
+      return `
+      <tr class="mrow">
+        <td class="names"><b>${esc(nm(m.a))}</b></td>
+        <td>${gameGrid(id,m.games)}</td>
+        <td class="names"><b>${esc(nm(m.b))}</b></td>
+        <td class="muted">${m.sa!==null?`<span class="score">${m.sa}-${m.sb}</span>`:''}<br>Árbitro: ${m.ref?esc(nm(m.ref)):'—'}</td>
+      </tr>`;
+    }).join('');
     const st=groupStats(gi);
     const standings=st.map((r,pos)=>`<tr class="${pos<S.advance?'q':''}"><td>${pos+1}</td><td>${esc(nm(r.id))}</td><td>${r.pj}</td><td>${r.pg}</td><td>${r.pp}</td><td>${r.gw}</td><td>${r.gl}</td></tr>`).join('');
-    return `<h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span></h3>
+    return `<div class="gblock">
+      <p class="printonly muted">${esc(S.name)}</p>
+      <h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span></h3>
       <table><tbody>${matches}</tbody></table>
-      <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>`;
+      <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>
+      </div>`;
   }).join('');
   const done=S.groups.every((_,gi)=>groupDone(gi));
   $('kohint').textContent=done?'Todos los grupos terminados.':'Quedan partidos de grupo por jugar.';
@@ -430,22 +497,24 @@ function matchCard(key,tree,r,i){
   if(m.bye) return `<div class="card bye">${esc(nm(m.winner))} pasa (bye)</div>`;
   if(!m.a&&!m.b) return `<div class="card muted">Por definir</div>`;
   if(!m.a||!m.b) return `<div class="card muted">Esperando rival (${esc(nm(m.a||m.b))})</div>`;
-  const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
-  const val=m.games?m.games.map(([x,y])=>x+'-'+y).join(' '):'';
+  const id=`kg-${key}-${r}-${i}`;
+  GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
   return `<div class="card">
     <div class="r ${m.winner===m.a?'win':''}"><span>${esc(nm(m.a))}</span></div>
     <div class="r ${m.winner===m.b?'win':''}"><span>${esc(nm(m.b))}</span></div>
-    <div class="noprint"><input type="text" id="kg-${key}-${r}-${i}" size="20" value="${val}" placeholder="11-9 11-7 9-11 11-8"> <button class="s" onclick="saveKO('${key}',${r},${i})">Guardar</button></div>
+    <div class="noprint">${gameGrid(id,m.games)}</div>
     <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
   </div>`;
 }
-function saveKO(key,r,i){
+function saveKO(key,r,i,focusId){
   const tree=S[key==='main'?'koMain':'koCons'];
   const m=tree[r][i];
-  const res=checkMatch($(`kg-${key}-${r}-${i}`).value);
-  if(!res.ok){ msg(res.msg); return; }
+  const text=gridText(`kg-${key}-${r}-${i}`);
+  if(text===''){ m.games=null; m.sa=null; m.sb=null; m.winner=null; propagate(tree); save(); renderAll(); restoreFocus(focusId); return; }
+  const res=checkMatch(text);
+  if(!res.ok){ if(!res.incomplete) msg(res.msg); else msg(''); return; }
   m.games=res.gs; m.sa=res.sa; m.sb=res.sb; m.winner=res.sa>res.sb?m.a:m.b;
-  propagate(tree); save(); renderAll(); msg('Resultado guardado.');
+  propagate(tree); save(); renderAll(); restoreFocus(focusId); msg('Resultado guardado.');
 }
 function renderKO(){
   $('kom').innerHTML=renderTree('main',S.koMain);
