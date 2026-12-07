@@ -78,8 +78,9 @@
     .printonly { display:block; }
     body { background:#fff; }
     section { border:0; padding:0; margin:0; }
-    .gblock { break-after:page; page-break-after:always; break-inside:avoid; page-break-inside:avoid; margin:0; }
-    .gblock:last-child { break-after:auto; page-break-after:auto; }
+    .gblock { margin:0; }
+    .gblock + .gblock { break-before:page; page-break-before:always; }
+    body.printall #t-ko { break-before:page; page-break-before:always; }
     .gm { border:1px solid #999; background:#fff; }
     .gm input { border:1px solid #999; background:#fff; color:#000; }
     .gm input:disabled { background:#fff; color:#000; }
