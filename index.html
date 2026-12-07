@@ -235,6 +235,7 @@ function renderClas(){
 function tab(t){
   document.querySelectorAll('section').forEach(s=>s.hidden=s.id!=='t-'+t);
   document.querySelectorAll('nav button[data-t]').forEach(b=>b.classList.toggle('on',b.dataset.t===t));
+  if(t==='ko') drawLines();
 }
 
 /* ---------- Inscritos ---------- */
@@ -585,10 +586,34 @@ function bkHTML(sizes,cell){
   sizes.forEach((n,r)=>{
     const span=2**(r+1), col=2*r+1;
     items+=`<div class="bh" style="grid-column:${col};grid-row:1">${roundName(new Array(n))}</div>`;
-    for(let i=0;i<n;i++) items+=`<div class="bcell" style="grid-column:${col};grid-row:${i*span+2} / span ${span}">${cell(r,i)}</div>`;
-    if(r<T-1) for(let i=0;i<n;i+=2) items+=`<div class="cp" style="grid-column:${col+1};grid-row:${i*span+2} / span ${2*span}"></div>`;
+    for(let i=0;i<n;i++) items+=`<div class="bcell" data-r="${r}" data-i="${i}" style="grid-column:${col};grid-row:${i*span+2} / span ${span}">${cell(r,i)}</div>`;
+    if(r<T-1) for(let i=0;i<n;i+=2) items+=`<div class="gap" style="grid-column:${col+1};grid-row:${i*span+2} / span ${2*span}"></div>`;
   });
-  return `<div class="bk" style="grid-template-columns:${cols.join(' ')};grid-template-rows:auto repeat(${B},auto)">${items}</div>`;
+  return `<div class="bk" data-sizes="${sizes.join(',')}" style="position:relative;grid-template-columns:${cols.join(' ')};grid-template-rows:auto repeat(${B},auto)">${items}</div>`;
+}
+/* Dibuja las líneas de unión sobre el cuadro ya en pantalla: de cada cruce sale una raya hasta una línea vertical que une la pareja, y de su centro, una raya hasta el cruce de la ronda siguiente */
+function drawLines(){
+  document.querySelectorAll('.bk').forEach(bk=>{
+    bk.querySelectorAll('svg.conn').forEach(x=>x.remove());
+    const sizes=bk.dataset.sizes.split(',').map(Number);
+    const br=bk.getBoundingClientRect();
+    const box=(r,i)=>{
+      const c=bk.querySelector(`.bcell[data-r="${r}"][data-i="${i}"] .card`);
+      if(!c) return null;
+      const b=c.getBoundingClientRect();
+      return {l:b.left-br.left, r:b.right-br.left, y:(b.top+b.bottom)/2-br.top};
+    };
+    let d='';
+    for(let r=0;r<sizes.length-1;r++){
+      for(let i=0;i<sizes[r];i+=2){
+        const a=box(r,i), b=box(r,i+1), t=box(r+1,i/2);
+        if(!a||!b||!t) continue;
+        const mx=(a.r+t.l)/2;
+        d+=`M${a.r} ${a.y}H${mx}M${b.r} ${b.y}H${mx}M${mx} ${a.y}V${b.y}M${mx} ${t.y}H${t.l}`;
+      }
+    }
+    bk.insertAdjacentHTML('beforeend',`<svg class="conn" width="${bk.offsetWidth}" height="${bk.offsetHeight}" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible"><path d="${d}" fill="none" stroke="#444" stroke-width="2"/></svg>`);
+  });
 }
 function renderTree(key,tree){
   if(!tree) return '<p class="muted">Sin generar.</p>';
@@ -627,6 +652,7 @@ function renderKO(){
   $('conshdr').hidden=!S.consolation;
   $('kocw').hidden=!S.consolation;
   $('kocw').innerHTML=S.consolation?renderTree('cons',S.koCons):'';
+  drawLines();
 }
 
 /* ---------- Copia de seguridad ---------- */
@@ -657,6 +683,7 @@ function koBlank(n,key){
 function printAll(){
   if(!S.groups){ printTemplate(); return; }
   document.body.classList.add('printall');
+  drawLines();
   window.addEventListener('afterprint',()=>document.body.classList.remove('printall'),{once:true});
   window.print();
 }
@@ -682,6 +709,7 @@ function printTemplate(){
   if(S.consolation && rest>=2) h+=`<div class="gblock"><h3>Eliminatoria de peores</h3>${koBlank(rest,'cons')}</div>`;
   $('tpl').innerHTML=h;
   document.body.classList.add('tplmode');
+  drawLines();
   window.addEventListener('afterprint',()=>document.body.classList.remove('tplmode'),{once:true});
   window.print();
 }
@@ -691,6 +719,11 @@ $('file').addEventListener('change', async e=>{
   const f=e.target.files[0]; if(!f) return;
   $('bulk').value=await f.text(); msg('Archivo cargado. Pulsa "Añadir a la lista" o "Sustituir".');
 });
+/* Las líneas se miden sobre el diseño actual: al entrar en modo impresión (la hoja cambia de ancho) o al cambiar el tamaño, se vuelven a calcular */
+const printMQ=matchMedia('print');
+const onPrintMQ=e=>{ if(e.matches) drawLines(); };
+if(printMQ.addEventListener) printMQ.addEventListener('change',onPrintMQ); else printMQ.addListener(onPrintMQ);
+window.addEventListener('resize',()=>{ if(!document.body.classList.contains('tplmode')) drawLines(); });
 renderAll();
 tab('inscritos');
 </script>
