@@ -339,7 +339,10 @@ function saveGroupMatch(gi,mi,focusId){
   const m=S.groups[gi].matches[mi];
   const id=`gg-${gi}-${mi}`;
   const text=gridText(id);
-  if(text===''){ m.games=null; m.sa=null; m.sb=null; save(); renderAll(); restoreFocus(focusId); return; }
+  if(text===''){
+    if(m.sa===null) return;   // no había resultado: no redibujar, para no borrar lo que se está escribiendo
+    m.games=null; m.sa=null; m.sb=null; save(); renderAll(); restoreFocus(focusId); return;
+  }
   const r=checkMatch(text);
   if(!r.ok){ if(!r.incomplete) msg(r.msg); else msg(''); return; }
   m.games=r.gs; m.sa=r.sa; m.sb=r.sb; save(); renderAll(); restoreFocus(focusId); msg('Resultado guardado.');
@@ -515,7 +518,10 @@ function saveKO(key,r,i,focusId){
   const tree=S[key==='main'?'koMain':'koCons'];
   const m=tree[r][i];
   const text=gridText(`kg-${key}-${r}-${i}`);
-  if(text===''){ m.games=null; m.sa=null; m.sb=null; m.winner=null; propagate(tree); save(); renderAll(); restoreFocus(focusId); return; }
+  if(text===''){
+    if(m.sa===null) return;   // no había resultado: no redibujar, para no borrar lo que se está escribiendo
+    m.games=null; m.sa=null; m.sb=null; m.winner=null; propagate(tree); save(); renderAll(); restoreFocus(focusId); return;
+  }
   const res=checkMatch(text);
   if(!res.ok){ if(!res.incomplete) msg(res.msg); else msg(''); return; }
   m.games=res.gs; m.sa=res.sa; m.sb=res.sb; m.winner=res.sa>res.sb?m.a:m.b;
