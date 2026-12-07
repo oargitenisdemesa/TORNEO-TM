@@ -94,7 +94,8 @@
     body.tplmode header, body.tplmode nav, body.tplmode main { display:none !important; }
     body.tplmode #tpl { display:block !important; }
     body.printall section { display:block !important; }
-    body.printall #t-inscritos, body.printall #t-clas { display:none !important; }
+    body.printall #t-inscritos { display:none !important; }
+    body.printall #t-clas { break-before:page; page-break-before:always; }
     body.printall header, body.printall nav { display:none !important; }
     @page { size:A4 portrait; margin:12mm; }
   }
