@@ -220,10 +220,16 @@ function renderClas(){
   const box=$('clas');
   if(!S.koMain){ box.innerHTML='<p class="muted">Cuando termines el torneo aparecerá aquí la clasificación.</p>'; return; }
   const doneMain=bracketDone(S.koMain), doneCons=!S.consolation||bracketDone(S.koCons);
-  if(!doneMain||!doneCons){ box.innerHTML='<p class="muted">Aún no se ha terminado el torneo: quedan partidos por jugar.</p>'; return; }
+  const tp=thirdPair();
+  const thirdOk=!(tp&&tp.a&&tp.b)||(S.third&&S.third.sa!=null);
+  if(!doneMain||!doneCons||!thirdOk){ box.innerHTML='<p class="muted">Aún no se ha terminado el torneo: quedan partidos por jugar.</p>'; return; }
   const mainIds=playersIn(S.koMain);
   const consIds=S.consolation?playersIn(S.koCons):new Set();
   const rank={...rankBracket(S.koMain,0), ...rankBracket(S.koCons,mainIds.size)};
+  if(tp&&tp.a&&tp.b&&S.third&&S.third.sa!=null){
+    const w=S.third.sa>S.third.sb?tp.a:tp.b, l=w===tp.a?tp.b:tp.a;
+    rank[w]=3; rank[l]=4;
+  }
   const offset=mainIds.size+consIds.size;
   // Los que no llegaron a ninguna eliminatoria: por posición en su grupo y después por resultados
   const pos={}, st={};
@@ -573,7 +579,7 @@ function createKO(){
   if(!S.groups){ msg('Primero genera los grupos.'); return; }
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina la fase de grupos antes de crear las eliminatorias.'); return; }
   const {q,rest}=seedLists();
-  S.koMain=buildBracket(q,S.groups.length);
+  S.koMain=buildBracket(q,S.groups.length); S.third=null;
   S.koCons=S.consolation?buildBracket(rest):null;
   const gi=pid=>S.groups.findIndex(g=>g.players.includes(pid));
   const cl=S.koMain[0].filter(m=>m.a&&m.b&&gi(m.a)===gi(m.b)).length;
@@ -622,6 +628,34 @@ function drawLines(){ return; /* las uniones son ahora CSS fijas; esta medición
     bk.insertAdjacentHTML('beforeend',`<svg class="conn" width="${bk.offsetWidth}" height="${bk.offsetHeight}" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible"><path d="${d}" fill="none" stroke="#444" stroke-width="2"/></svg>`);
   });
 }
+/* Partido de tercero y cuarto: juegan los perdedores de las dos semifinales */
+function thirdPair(){
+  if(!S.koMain||S.koMain.length<2) return null;
+  const semi=S.koMain[S.koMain.length-2];
+  if(semi.length<2) return null;
+  const L=m=>(m.sa===null||!m.a||!m.b)?null:(m.winner===m.a?m.b:m.a);
+  return {a:L(semi[0]), b:L(semi[1])};
+}
+function renderThird(){
+  const p=thirdPair();
+  if(!p) return '';
+  const ready=!!(p.a&&p.b);
+  GRID_COMMIT['kg-third']=fid=>saveThird(fid);
+  const t=S.third||{};
+  const who=x=>x?esc(nm(x)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
+  return `<div class="rres"><h4>Tercer y cuarto puesto</h4><div class="rrow"><div class="rnames"><div>${who(p.a)}</div><div>${who(p.b)}</div></div>${gameGrid('kg-third',t.games,!ready)}<div class="muted">${t.sa!=null?t.sa+'-'+t.sb:''}</div></div></div>`;
+}
+function saveThird(focusId){
+  const p=thirdPair(); if(!p||!p.a||!p.b) return;
+  const text=gridText('kg-third');
+  if(text===''){ if(S.third){ S.third=null; save(); renderAll(); restoreFocus(focusId); } return; }
+  const r=checkMatch(text);
+  if(!r.ok){ if(!r.incomplete) msg(r.msg); else msg(''); return; }
+  S.third={games:r.gs,sa:r.sa,sb:r.sb}; save(); renderAll(); restoreFocus(focusId); msg('Resultado guardado.');
+}
+function thirdBlank(){
+  return `<div class="rres"><h4>Tercer y cuarto puesto</h4><div class="rrow"><div class="rnames"><div><span class="nlab">Jugador 1:</span><span class="line"></span></div><div><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>${gameGrid('tk-third',null,false)}</div></div>`;
+}
 /* Panel de resultados por ronda: aquí se escriben los juegos de cada partido */
 function resPanel(key,tree){
   const who=p=>p?esc(nm(p)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
@@ -635,7 +669,7 @@ function resPanel(key,tree){
 }
 function renderTree(key,tree){
   if(!tree) return '<p class="muted">Sin generar.</p>';
-  return `<div class="tree">${bkHTML(tree.map(R=>R.length),(r,i)=>matchCard(key,tree,r,i))}</div>${resPanel(key,tree)}`;
+  return `<div class="tree">${bkHTML(tree.map(R=>R.length),(r,i)=>matchCard(key,tree,r,i))}</div>${resPanel(key,tree)}${key==='main'?renderThird():''}`;
 }
 function matchCard(key,tree,r,i){
   const m=tree[r][i];
@@ -695,7 +729,7 @@ function koBlank(n,key){
   let B=2; while(B<n) B*=2;
   const sizes=[]; for(let s=B/2;s>=1;s/=2) sizes.push(s);
   const panel=sizes.map((s,r)=>`<div class="rres"><h4>${roundName(new Array(s))}</h4>${Array.from({length:s},(_,i)=>`<div class="rrow"><div class="rnames"><div><span class="nlab">Jugador 1:</span><span class="line"></span></div><div><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`).join('')}</div>`).join('');
-  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>`)}</div>${panel}`;
+  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>`)}</div>${panel}${key==='main'&&sizes.length>=2?thirdBlank():''}`;
 }
 /* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
 function printAll(){
