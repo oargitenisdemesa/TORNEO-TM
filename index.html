@@ -40,8 +40,9 @@
   .gblock { margin-bottom:8px; }
   .games { display:flex; flex-wrap:wrap; gap:4px; align-items:center; }
   .gm { display:inline-flex; align-items:center; gap:2px; background:#f7f9fd; border:1px solid var(--line); border-radius:6px; padding:3px 4px; }
-  .gm input { width:3.4em; text-align:center; font:inherit; font-size:1rem; padding:6px 2px; border:1px solid #c5cee0; border-radius:4px; }
+  .gm input { width:3.4em; text-align:center; font:inherit; font-size:1rem; padding:6px 2px; border:1px solid #c5cee0; border-radius:4px; background:#fff; }
   .gm input:focus { outline:2px solid var(--c); border-color:var(--c); }
+  .gm input:disabled { background:#eceff4; color:#9aa3b2; }
   .gm span { color:#66707f; }
   .gnum { font-size:.75rem; color:#66707f; width:100%; margin-bottom:1px; }
   .mrow td { vertical-align:middle; }
@@ -59,8 +60,12 @@
     .gblock { break-after:page; page-break-after:always; break-inside:avoid; page-break-inside:avoid; margin:0; }
     .gblock:last-child { break-after:auto; page-break-after:auto; }
     .gm { border:1px solid #999; background:#fff; }
-    .gm input { border:1px solid #999; }
+    .gm input { border:1px solid #999; background:#fff; color:#000; }
+    .gm input:disabled { background:#fff; color:#000; }
     table { font-size:.85rem; }
+    .tree { display:flex; flex-wrap:wrap; overflow:visible; gap:8px; }
+    .col { min-width:0; flex:1 1 180px; }
+    .card { break-inside:avoid; page-break-inside:avoid; }
     @page { size:A4 portrait; margin:12mm; }
   }
 </style>
@@ -295,15 +300,16 @@ function checkMatch(str){
 /* Entrada de resultados por casillas: 5 juegos x 2 casillas (puntos A y B).
    Se guarda sola en cuanto el partido es válido; el foco pasa al juego siguiente. */
 const GRID_COMMIT={};
-function gameGrid(id,games){
+function gameGrid(id,games,disabled){
   const gs=games||[];
+  const dis=disabled?' disabled':'';
   let h=`<div class="games" data-grid="${id}">`;
   for(let k=0;k<5;k++){
     const g=gs[k]||[];
     h+=`<div class="gm"><span class="gnum">Juego ${k+1}</span>`+
-       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-a${k}" value="${g[0]??''}" oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador A">`+
+       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-a${k}" value="${g[0]??''}"${dis} oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador A">`+
        `<span>-</span>`+
-       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-b${k}" value="${g[1]??''}" oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador B">`+
+       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-b${k}" value="${g[1]??''}"${dis} oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador B">`+
        `</div>`;
   }
   return h+'</div>';
@@ -341,7 +347,6 @@ function saveGroupMatch(gi,mi,focusId){
 function restoreFocus(fid){ if(fid && $(fid)) $(fid).focus(); }
 function renderGroups(){
   if(!S.groups){ $('groups').innerHTML='<p class="muted">Aún no hay grupos. Genéralos en la pestaña Inscritos.</p>'; $('kohint').textContent=''; return; }
-  const opts=(sel)=>['<option value="">–</option>',...[0,1,2,3].map(n=>`<option value="${n}" ${sel===n?'selected':''}>${n}</option>`)].join('');
   $('groups').innerHTML=S.groups.map((g,gi)=>{
     const matches=g.matches.map((m,mi)=>{
       const id=`gg-${gi}-${mi}`;
@@ -349,7 +354,7 @@ function renderGroups(){
       return `
       <tr class="mrow">
         <td class="names"><b>${esc(nm(m.a))}</b></td>
-        <td>${gameGrid(id,m.games)}</td>
+        <td>${gameGrid(id,m.games,false)}</td>
         <td class="names"><b>${esc(nm(m.b))}</b></td>
         <td class="muted">${m.sa!==null?`<span class="score">${m.sa}-${m.sb}</span>`:''}<br>Árbitro: ${m.ref?esc(nm(m.ref)):'—'}</td>
       </tr>`;
@@ -495,14 +500,14 @@ function renderTree(key,tree){
 function matchCard(key,tree,r,i){
   const m=tree[r][i];
   if(m.bye) return `<div class="card bye">${esc(nm(m.winner))} pasa (bye)</div>`;
-  if(!m.a&&!m.b) return `<div class="card muted">Por definir</div>`;
-  if(!m.a||!m.b) return `<div class="card muted">Esperando rival (${esc(nm(m.a||m.b))})</div>`;
   const id=`kg-${key}-${r}-${i}`;
   GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
+  const ready=!!(m.a&&m.b);
+  const who=p=>p?esc(nm(p)):'<span class="muted">por definir</span>';
   return `<div class="card">
-    <div class="r ${m.winner===m.a?'win':''}"><span>${esc(nm(m.a))}</span></div>
-    <div class="r ${m.winner===m.b?'win':''}"><span>${esc(nm(m.b))}</span></div>
-    <div class="noprint">${gameGrid(id,m.games)}</div>
+    <div class="r ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
+    <div class="r ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
+    ${gameGrid(id,m.games,!ready)}
     <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
   </div>`;
 }
