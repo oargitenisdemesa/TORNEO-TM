@@ -53,6 +53,12 @@
   .pline { display:none; }
   .nrow { min-height:2em; align-items:flex-end; }
   .nlab { color:#66707f; font-size:.8rem; margin-right:4px; }
+  .bk .card { height:70px; }
+  .bk .r.nrow { min-height:1.5em; }
+  .rres { margin-top:14px; }
+  .rres h4 { margin:8px 0 2px; font-size:.95rem; color:var(--c); }
+  .rrow { background:#fff; border:1px solid var(--line); border-radius:6px; padding:8px; margin:6px 0; break-inside:avoid; }
+  .rnames div { margin:4px 0; }
   .bk { display:grid; width:max-content; }
   .bh { text-align:center; font-size:.9rem; color:var(--c); font-weight:600; padding-bottom:4px; }
   .bcell { align-self:center; padding:0; }
@@ -587,12 +593,12 @@ function bkHTML(sizes,cell){
     const span=2**(r+1), col=2*r+1;
     items+=`<div class="bh" style="grid-column:${col};grid-row:1">${roundName(new Array(n))}</div>`;
     for(let i=0;i<n;i++) items+=`<div class="bcell" data-r="${r}" data-i="${i}" style="grid-column:${col};grid-row:${i*span+2} / span ${span}">${cell(r,i)}</div>`;
-    if(r<T-1) for(let i=0;i<n;i+=2) items+=`<div class="gap" style="grid-column:${col+1};grid-row:${i*span+2} / span ${2*span}"></div>`;
+    if(r<T-1) for(let i=0;i<n;i+=2) items+=`<div class="cp"style="grid-column:${col+1};grid-row:${i*span+2} / span ${2*span}"></div>`;
   });
   return `<div class="bk" data-sizes="${sizes.join(',')}" style="position:relative;grid-template-columns:${cols.join(' ')};grid-template-rows:auto repeat(${B},auto)">${items}</div>`;
 }
 /* Dibuja las líneas de unión sobre el cuadro ya en pantalla: de cada cruce sale una raya hasta una línea vertical que une la pareja, y de su centro, una raya hasta el cruce de la ronda siguiente */
-function drawLines(){
+function drawLines(){ return; /* las uniones son ahora CSS fijas; esta medición ya no se usa */
   document.querySelectorAll('.bk').forEach(bk=>{
     bk.querySelectorAll('svg.conn').forEach(x=>x.remove());
     const sizes=bk.dataset.sizes.split(',').map(Number);
@@ -615,9 +621,20 @@ function drawLines(){
     bk.insertAdjacentHTML('beforeend',`<svg class="conn" width="${bk.offsetWidth}" height="${bk.offsetHeight}" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible"><path d="${d}" fill="none" stroke="#444" stroke-width="2"/></svg>`);
   });
 }
+/* Panel de resultados por ronda: aquí se escriben los juegos de cada partido */
+function resPanel(key,tree){
+  const who=p=>p?esc(nm(p)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
+  return tree.map((R,r)=>`<div class="rres"><h4>${roundName(R)}</h4>${R.map((m,i)=>{
+    if(m.bye) return '';
+    const id=`kg-${key}-${r}-${i}`;
+    GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
+    const ready=!!(m.a&&m.b);
+    return `<div class="rrow"><div class="rnames"><div>${who(m.a)}</div><div>${who(m.b)}</div></div>${gameGrid(id,m.games,!ready)}<div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div></div>`;
+  }).join('')}</div>`).join('');
+}
 function renderTree(key,tree){
   if(!tree) return '<p class="muted">Sin generar.</p>';
-  return `<div class="tree">${bkHTML(tree.map(R=>R.length),(r,i)=>matchCard(key,tree,r,i))}</div>`;
+  return `<div class="tree">${bkHTML(tree.map(R=>R.length),(r,i)=>matchCard(key,tree,r,i))}</div>${resPanel(key,tree)}`;
 }
 function matchCard(key,tree,r,i){
   const m=tree[r][i];
@@ -630,7 +647,6 @@ function matchCard(key,tree,r,i){
   return `<div class="card">
     <div class="${rowCls(m.a)} ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
     <div class="${rowCls(m.b)} ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
-    ${gameGrid(id,m.games,!ready)}
     <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
   </div>`;
 }
@@ -677,7 +693,8 @@ function koBlank(n,key){
   if(n<2) return '';
   let B=2; while(B<n) B*=2;
   const sizes=[]; for(let s=B/2;s>=1;s/=2) sizes.push(s);
-  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`)}</div>`;
+  const panel=sizes.map((s,r)=>`<div class="rres"><h4>${roundName(new Array(s))}</h4>${Array.from({length:s},(_,i)=>`<div class="rrow"><div class="rnames"><div><span class="nlab">Jugador 1:</span><span class="line"></span></div><div><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`).join('')}</div>`).join('');
+  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>`)}</div>${panel}`;
 }
 /* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
 function printAll(){
