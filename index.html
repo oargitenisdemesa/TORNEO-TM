@@ -70,6 +70,9 @@
     .card { break-inside:avoid; page-break-inside:avoid; }
     body.tplmode header, body.tplmode nav, body.tplmode main { display:none !important; }
     body.tplmode #tpl { display:block !important; }
+    body.printall section { display:block !important; }
+    body.printall #t-inscritos, body.printall #t-clas { display:none !important; }
+    body.printall header, body.printall nav { display:none !important; }
     @page { size:A4 portrait; margin:12mm; }
   }
 </style>
@@ -81,7 +84,7 @@
   <button data-t="grupos" onclick="tab('grupos')">2. Grupos</button>
   <button data-t="ko" onclick="tab('ko')">3. Eliminatorias</button>
   <button data-t="clas" onclick="tab('clas')">4. Clasificación</button>
-  <button onclick="window.print()">Imprimir / PDF</button>
+  <button onclick="printAll()">Imprimir / PDF</button>
 </nav>
 <main>
 
@@ -625,6 +628,13 @@ function koBlank(n,key){
     size/=2; r++;
   }
   return `<div class="tree">${cols.join('')}</div>`;
+}
+/* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
+function printAll(){
+  if(!S.groups){ printTemplate(); return; }
+  document.body.classList.add('printall');
+  window.addEventListener('afterprint',()=>document.body.classList.remove('printall'),{once:true});
+  window.print();
 }
 function printTemplate(){
   const N=+$('tN').value, G=+$('tG').value;
