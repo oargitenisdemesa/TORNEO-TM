@@ -55,7 +55,7 @@
   .nlab { color:#66707f; font-size:.8rem; margin-right:4px; }
   .bk { display:grid; width:max-content; }
   .bh { text-align:center; font-size:.9rem; color:var(--c); font-weight:600; padding-bottom:4px; }
-  .bcell { align-self:center; padding:0 6px; }
+  .bcell { align-self:center; padding:0; }
   .bk .card { min-width:190px; }
   .cp { background:
     linear-gradient(#444,#444) 0 25%/50% 2px no-repeat,
@@ -580,7 +580,7 @@ function roundName(R){
 /* Cuadro en rejilla: cada ronda ocupa una columna de cruces y, a su derecha, una columna de líneas que unen cada pareja con el cruce siguiente */
 function bkHTML(sizes,cell){
   const T=sizes.length, B=sizes[0]*2;
-  const cols=[]; for(let c=1;c<=2*T-1;c++) cols.push(c%2?'auto':'24px');
+  const cols=[]; for(let c=1;c<=2*T-1;c++) cols.push(c%2?'auto':'28px');
   let items='';
   sizes.forEach((n,r)=>{
     const span=2**(r+1), col=2*r+1;
