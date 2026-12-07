@@ -51,6 +51,8 @@
   #tpl { display:none; }
   .line { display:inline-block; min-width:9em; border-bottom:1px solid #666; }
   .pline { display:none; }
+  .nrow { min-height:2em; align-items:flex-end; }
+  .nlab { color:#66707f; font-size:.8rem; margin-right:4px; }
   .bk { display:grid; width:max-content; }
   .bh { text-align:center; font-size:.9rem; color:var(--c); font-weight:600; padding-bottom:4px; }
   .bcell { align-self:center; padding:0 6px; }
@@ -79,6 +81,8 @@
     .tree { overflow:visible; }
     .pline { display:inline-block; min-width:9em; border-bottom:1px solid #666; }
     .pdef { display:none; }
+    .card { border:1px solid #444; }
+    .nrow { min-height:2.2em; }
     .col { min-width:0; flex:1 1 180px; }
     .card { break-inside:avoid; page-break-inside:avoid; }
     body.tplmode header, body.tplmode nav, body.tplmode main { display:none !important; }
@@ -597,9 +601,10 @@ function matchCard(key,tree,r,i){
   GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
   const ready=!!(m.a&&m.b);
   const who=p=>p?esc(nm(p)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
+  const rowCls=p=>p?'r':'r nrow';
   return `<div class="card">
-    <div class="r ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
-    <div class="r ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
+    <div class="${rowCls(m.a)} ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
+    <div class="${rowCls(m.b)} ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
     ${gameGrid(id,m.games,!ready)}
     <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
   </div>`;
@@ -646,7 +651,7 @@ function koBlank(n,key){
   if(n<2) return '';
   let B=2; while(B<n) B*=2;
   const sizes=[]; for(let s=B/2;s>=1;s/=2) sizes.push(s);
-  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r"><span class="line"></span></div><div class="r"><span class="line"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`)}</div>`;
+  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`)}</div>`;
 }
 /* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
 function printAll(){
