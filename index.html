@@ -50,6 +50,17 @@
   .printonly { display:none; }
   #tpl { display:none; }
   .line { display:inline-block; min-width:9em; border-bottom:1px solid #666; }
+  .pline { display:none; }
+  .bk { display:grid; width:max-content; }
+  .bh { text-align:center; font-size:.9rem; color:var(--c); font-weight:600; padding-bottom:4px; }
+  .bcell { align-self:center; padding:0 6px; }
+  .bk .card { min-width:190px; }
+  .cp { background:
+    linear-gradient(#444,#444) 0 25%/50% 2px no-repeat,
+    linear-gradient(#444,#444) 0 75%/50% 2px no-repeat,
+    linear-gradient(#444,#444) 50% 25%/2px 50% no-repeat,
+    linear-gradient(#444,#444) 50% 50%/50% 2px no-repeat;
+    -webkit-print-color-adjust:exact; print-color-adjust:exact; }
   @media (max-width:600px){
     .gm input { width:3em; }
     .mrow td.names { font-size:.92rem; }
@@ -65,7 +76,9 @@
     .gm input { border:1px solid #999; background:#fff; color:#000; }
     .gm input:disabled { background:#fff; color:#000; }
     table { font-size:.85rem; }
-    .tree { display:flex; flex-wrap:wrap; overflow:visible; gap:8px; }
+    .tree { overflow:visible; }
+    .pline { display:inline-block; min-width:9em; border-bottom:1px solid #666; }
+    .pdef { display:none; }
     .col { min-width:0; flex:1 1 180px; }
     .card { break-inside:avoid; page-break-inside:avoid; }
     body.tplmode header, body.tplmode nav, body.tplmode main { display:none !important; }
@@ -560,10 +573,22 @@ function roundName(R){
   const p=R.length*2;
   return p===2?'Final':p===4?'Semifinales':p===8?'Cuartos':p===16?'Octavos':`Ronda de ${p}`;
 }
+/* Cuadro en rejilla: cada ronda ocupa una columna de cruces y, a su derecha, una columna de líneas que unen cada pareja con el cruce siguiente */
+function bkHTML(sizes,cell){
+  const T=sizes.length, B=sizes[0]*2;
+  const cols=[]; for(let c=1;c<=2*T-1;c++) cols.push(c%2?'auto':'24px');
+  let items='';
+  sizes.forEach((n,r)=>{
+    const span=2**(r+1), col=2*r+1;
+    items+=`<div class="bh" style="grid-column:${col};grid-row:1">${roundName(new Array(n))}</div>`;
+    for(let i=0;i<n;i++) items+=`<div class="bcell" style="grid-column:${col};grid-row:${i*span+2} / span ${span}">${cell(r,i)}</div>`;
+    if(r<T-1) for(let i=0;i<n;i+=2) items+=`<div class="cp" style="grid-column:${col+1};grid-row:${i*span+2} / span ${2*span}"></div>`;
+  });
+  return `<div class="bk" style="grid-template-columns:${cols.join(' ')};grid-template-rows:auto repeat(${B},auto)">${items}</div>`;
+}
 function renderTree(key,tree){
   if(!tree) return '<p class="muted">Sin generar.</p>';
-  const cols=tree.map((R,r)=>`<div class="col"><h4>${roundName(R)}</h4>${R.map((m,i)=>matchCard(key,tree,r,i)).join('')}</div>`).join('');
-  return `<div class="tree">${cols}</div>`;
+  return `<div class="tree">${bkHTML(tree.map(R=>R.length),(r,i)=>matchCard(key,tree,r,i))}</div>`;
 }
 function matchCard(key,tree,r,i){
   const m=tree[r][i];
@@ -571,7 +596,7 @@ function matchCard(key,tree,r,i){
   const id=`kg-${key}-${r}-${i}`;
   GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
   const ready=!!(m.a&&m.b);
-  const who=p=>p?esc(nm(p)):'<span class="muted">por definir</span>';
+  const who=p=>p?esc(nm(p)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
   return `<div class="card">
     <div class="r ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
     <div class="r ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
@@ -620,14 +645,8 @@ function newTournament(){
 function koBlank(n,key){
   if(n<2) return '';
   let B=2; while(B<n) B*=2;
-  const cols=[]; let size=B/2, r=0;
-  while(size>=1){
-    const ms=[];
-    for(let i=0;i<size;i++) ms.push(`<div class="card"><div class="r"><span class="line"></span></div><div class="r"><span class="line"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`);
-    cols.push(`<div class="col"><h4>${roundName(new Array(size))}</h4>${ms.join('')}</div>`);
-    size/=2; r++;
-  }
-  return `<div class="tree">${cols.join('')}</div>`;
+  const sizes=[]; for(let s=B/2;s>=1;s/=2) sizes.push(s);
+  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r"><span class="line"></span></div><div class="r"><span class="line"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`)}</div>`;
 }
 /* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
 function printAll(){
