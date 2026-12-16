@@ -63,6 +63,9 @@
   .bh { text-align:center; font-size:.9rem; color:var(--c); font-weight:600; padding-bottom:4px; }
   .bcell { align-self:center; padding:0; }
   .bk .card { min-width:190px; }
+  .table-no { display:inline-block; background:var(--c); color:#fff; border-radius:4px; padding:1px 6px; font-size:.8rem; font-weight:600; }
+  .tablebox { display:flex; align-items:center; gap:6px; margin:4px 0 8px; font-size:.9rem; }
+  .tablebox input { width:4.5em; text-align:center; font:inherit; padding:4px; border:1px solid #c5cee0; border-radius:4px; }
   .cp { background:
     linear-gradient(#444,#444) 0 25%/50% 2px no-repeat,
     linear-gradient(#444,#444) 0 75%/50% 2px no-repeat,
@@ -92,6 +95,7 @@
     .nrow { min-height:2.2em; }
     .col { min-width:0; flex:1 1 180px; }
     .card { break-inside:avoid; page-break-inside:avoid; }
+    .tablebox input { border:1px solid #999; }
     body.tplmode header, body.tplmode nav, body.tplmode main { display:none !important; }
     body.tplmode #tpl { display:block !important; }
     body.printall section { display:block !important; }
@@ -188,7 +192,7 @@
 
 <script>
 const KEY='tm-torneo-v1';
-const DEF={name:'Torneo individual de tenis de mesa',seeds:4,advance:2,toWin:3,consolation:true,players:[],groups:null,koMain:null,koCons:null};
+const DEF={name:'Torneo individual de tenis de mesa',seeds:4,advance:2,toWin:3,consolation:true,players:[],groups:null,koMain:null,koCons:null,third:null};
 let S=load();
 
 function load(){ try{ const d=JSON.parse(localStorage.getItem(KEY)); return d?{...structuredClone(DEF),...d}:structuredClone(DEF); }catch(e){ return structuredClone(DEF); } }
@@ -266,7 +270,7 @@ function addPlayers(names,replace){
     if(seen.has(k)){ dup++; continue; }
     seen.add(k); S.players.push({id:uid(),name:n}); added++;
   }
-  S.groups=null; S.koMain=null; S.koCons=null;
+  S.groups=null; S.koMain=null; S.koCons=null; S.third=null;
   save(); renderAll();
   $('bulk').value='';
   msg(`Añadidos ${added}${dup?` (${dup} repetidos ignorados)`:''}. Total: ${S.players.length}.`);
@@ -274,12 +278,12 @@ function addPlayers(names,replace){
 function removePlayer(id){
   if(S.groups && !confirm('Quitar un inscrito borrará los grupos y los resultados. ¿Continuar?')) return;
   S.players=S.players.filter(p=>p.id!==id);
-  S.groups=null; S.koMain=null; S.koCons=null;
+  S.groups=null; S.koMain=null; S.koCons=null; S.third=null;
   save(); renderAll();
 }
 function setSetting(k,v){
   if(S.groups && (k==='advance'||k==='toWin') && !confirm('Cambiar este ajuste borrará los grupos y los resultados. ¿Continuar?')){ renderSettings(); return; }
-  S[k]=v; S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll();
+  S[k]=v; S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
 }
 function renderSettings(){
   $('tname').value=S.name; $('advance').value=S.advance; $('consol').checked=S.consolation;
@@ -293,7 +297,7 @@ function setSeed(id,val){
   const n=val===''?null:+val;
   if(n) S.players.forEach(p=>{ if(p.seed===n) p.seed=null; });
   const p=S.players.find(x=>x.id===id); if(p) p.seed=n;
-  S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll();
+  S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
 }
 function renderPlayers(){
   $('count').textContent=S.players.length;
@@ -302,6 +306,37 @@ function renderPlayers(){
   $('plist').innerHTML=S.players.map((p,i)=>`<tr><td>${i+1}</td><td>${esc(p.name)}</td><td><select onchange="setSeed('${p.id}',this.value)">${opts(p.seed)}</select></td><td class="noprint"><button class="d" onclick="removePlayer('${p.id}')">Quitar</button></td></tr>`).join('') || '<tr><td colspan="4" class="muted">Sin inscritos todavía.</td></tr>';
   $('plist').parentElement.querySelector('thead tr').innerHTML='<th>#</th><th>Nombre</th><th>Cabeza de serie</th><th></th>';
 }
+
+/* ---------- Mesas ---------- */
+/* Número de mesa de un cruce o grupo: se guarda como texto libre (ej.: "3", "Mesa 3") */
+function tableBox(value,onchangeCode){
+  return `<div class="tablebox noprint"><label>Mesa <input type="text" value="${esc(value||'')}" onchange="${onchangeCode}" placeholder="—"></label></div>`
+    + `<div class="printonly">Mesa: <span class="pline" style="min-width:4em"></span></div>`
+    + (value?`<span class="table-no printonly-hide">Mesa ${esc(value)}</span>`:'');
+}
+function setGroupTable(gi,val){ S.groups[gi].table=val.trim(); save(); renderGroups(); }
+function setKOTable(key,r,i,val){
+  const tree=S[key==='main'?'koMain':'koCons'];
+  tree[r][i].table=val.trim(); save(); renderKO();
+}
+function setThirdTable(val){ S.thirdTable=val.trim(); save(); renderKO(); }
+/* Numeración automática: grupos 1..G; después, los cruces en orden (principal, luego peores, y tercer puesto).
+   Lo que escribas a mano tiene prioridad; si lo borras, vuelve al número automático. */
+function autoTables(){
+  const map={}; let n=S.groups?S.groups.length:0;
+  [['main',S.koMain],['cons',S.koCons]].forEach(([k,t])=>{
+    if(!t) return;
+    t.forEach((R,r)=>R.forEach((m,i)=>{ if(!m.bye) map[`${k}-${r}-${i}`]=String(++n); }));
+  });
+  if(S.koMain && thirdPair()) map.third=String(++n);
+  return map;
+}
+function groupTable(gi){ return S.groups[gi].table || String(gi+1); }
+function koTable(key,r,i){
+  const m=S[key==='main'?'koMain':'koCons'][r][i];
+  return m.table || autoTables()[`${key}-${r}-${i}`] || '';
+}
+function thirdTableNo(){ return S.thirdTable || autoTables().third || ''; }
 
 /* ---------- Grupos ---------- */
 function orderNoBack(pairs){
@@ -324,7 +359,7 @@ function generateGroups(){
   for(let k=0;k<extra;k++) sizes[G-1-k]++;
   const seeds=seeded.map(p=>p.id);
   const rest=shuffle(S.players.filter(p=>!p.seed).map(p=>p.id));
-  const groups=seeds.map(id=>({players:[id],matches:[],draw:{}}));
+  const groups=seeds.map(id=>({players:[id],matches:[],draw:{},table:''}));
   let ri=0;
   for(let g=0;g<G;g++) while(groups[g].players.length<sizes[g]) groups[g].players.push(rest[ri++]);
   groups.forEach((g,gi)=>{
@@ -338,7 +373,7 @@ function generateGroups(){
       return {id:uid(),a,b,sa:null,sb:null,ref};
     });
   });
-  S.groups=groups; S.koMain=null; S.koCons=null; save(); renderAll(); tab('grupos');
+  S.groups=groups; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); tab('grupos');
 }
 function groupStats(gi){
   const G=S.groups[gi];
@@ -463,7 +498,8 @@ function renderGroups(){
     const standings=st.map((r,pos)=>`<tr class="${pos<S.advance?'q':''}"><td>${pos+1}</td><td>${esc(nm(r.id))}</td><td>${r.pj}</td><td>${r.pg}</td><td>${r.pp}</td><td>${r.gw}</td><td>${r.gl}</td></tr>`).join('');
     return `<div class="gblock">
       <p class="printonly muted">${esc(S.name)}</p>
-      <h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span></h3>
+      <h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span> <span class="table-no">Mesa ${esc(groupTable(gi))}</span></h3>
+      <div class="tablebox noprint"><label>Mesa del grupo <input type="text" value="${esc(g.table||'')}" onchange="setGroupTable(${gi},this.value)" placeholder="${esc(groupTable(gi))}"></label></div>
       <table><tbody>${matches}</tbody></table>
       <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>
       </div>`;
@@ -562,9 +598,9 @@ function buildBracket(ids,fixed=0){
   };
   if(!place(true)) place(false);
   const r0=[];
-  for(let i=0;i<B/2;i++) r0.push({a:best[2*i],b:best[2*i+1],sa:null,sb:null,winner:null,bye:false});
+  for(let i=0;i<B/2;i++) r0.push({a:best[2*i],b:best[2*i+1],sa:null,sb:null,winner:null,bye:false,table:''});
   const rounds=[r0]; let size=B/4;
-  while(size>=1){ rounds.push(Array.from({length:size},()=>({a:null,b:null,sa:null,sb:null,winner:null,bye:false}))); size/=2; }
+  while(size>=1){ rounds.push(Array.from({length:size},()=>({a:null,b:null,sa:null,sb:null,winner:null,bye:false,table:''}))); size/=2; }
   propagate(rounds); return rounds;
 }
 function seedLists(){
@@ -605,30 +641,8 @@ function bkHTML(sizes,cell){
   });
   return `<div class="bk" data-sizes="${sizes.join(',')}" style="position:relative;grid-template-columns:${cols.join(' ')};grid-template-rows:auto repeat(${B},auto)">${items}</div>`;
 }
-/* Dibuja las líneas de unión sobre el cuadro ya en pantalla: de cada cruce sale una raya hasta una línea vertical que une la pareja, y de su centro, una raya hasta el cruce de la ronda siguiente */
-function drawLines(){ return; /* las uniones son ahora CSS fijas; esta medición ya no se usa */
-  document.querySelectorAll('.bk').forEach(bk=>{
-    bk.querySelectorAll('svg.conn').forEach(x=>x.remove());
-    const sizes=bk.dataset.sizes.split(',').map(Number);
-    const br=bk.getBoundingClientRect();
-    const box=(r,i)=>{
-      const c=bk.querySelector(`.bcell[data-r="${r}"][data-i="${i}"] .card`);
-      if(!c) return null;
-      const b=c.getBoundingClientRect();
-      return {l:b.left-br.left, r:b.right-br.left, y:(b.top+b.bottom)/2-br.top};
-    };
-    let d='';
-    for(let r=0;r<sizes.length-1;r++){
-      for(let i=0;i<sizes[r];i+=2){
-        const a=box(r,i), b=box(r,i+1), t=box(r+1,i/2);
-        if(!a||!b||!t) continue;
-        const mx=(a.r+t.l)/2;
-        d+=`M${a.r} ${a.y}H${mx}M${b.r} ${b.y}H${mx}M${mx} ${a.y}V${b.y}M${mx} ${t.y}H${t.l}`;
-      }
-    }
-    bk.insertAdjacentHTML('beforeend',`<svg class="conn" width="${bk.offsetWidth}" height="${bk.offsetHeight}" style="position:absolute;left:0;top:0;pointer-events:none;overflow:visible"><path d="${d}" fill="none" stroke="#444" stroke-width="2"/></svg>`);
-  });
-}
+/* Las uniones son ahora CSS fijas; esta función no hace nada */
+function drawLines(){ return; }
 /* Partido de tercero y cuarto: juegan los perdedores de las dos semifinales */
 function thirdPair(){
   if(!S.koMain||S.koMain.length<2) return null;
@@ -644,7 +658,9 @@ function renderThird(){
   GRID_COMMIT['kg-third']=fid=>saveThird(fid);
   const t=S.third||{};
   const who=x=>x?esc(nm(x)):'<span class="pdef muted">por definir</span><span class="pline"></span>';
-  return `<div class="rres"><h4>Tercer y cuarto puesto</h4><div class="rrow"><div class="rnames"><div>${who(p.a)}</div><div>${who(p.b)}</div></div>${gameGrid('kg-third',t.games,!ready)}<div class="muted">${t.sa!=null?t.sa+'-'+t.sb:''}</div></div></div>`;
+  return `<div class="rres"><h4>Tercer y cuarto puesto <span class="table-no">Mesa ${esc(thirdTableNo())}</span></h4>
+    <div class="tablebox noprint"><label>Mesa <input type="text" value="${esc(S.thirdTable||'')}" onchange="setThirdTable(this.value)" placeholder="${esc(thirdTableNo())}"></label></div>
+    <div class="rrow"><div class="rnames"><div>${who(p.a)}</div><div>${who(p.b)}</div></div>${gameGrid('kg-third',t.games,!ready)}<div class="muted">${t.sa!=null?t.sa+'-'+t.sb:''}</div></div></div>`;
 }
 function saveThird(focusId){
   const p=thirdPair(); if(!p||!p.a||!p.b) return;
@@ -665,7 +681,10 @@ function resPanel(key,tree){
     const id=`kg-${key}-${r}-${i}`;
     GRID_COMMIT[id]=fid=>saveKO(key,r,i,fid);
     const ready=!!(m.a&&m.b);
-    return `<div class="rrow"><div class="rnames"><div>${who(m.a)}</div><div>${who(m.b)}</div></div>${gameGrid(id,m.games,!ready)}<div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div></div>`;
+    return `<div class="rrow"><div class="rnames"><div>${who(m.a)}</div><div>${who(m.b)}</div></div>
+      <div class="tablebox noprint"><label>Mesa <input type="text" value="${esc(m.table||'')}" onchange="setKOTable('${key}',${r},${i},this.value)" placeholder="${esc(koTable(key,r,i))}"></label></div>
+      <div class="muted">Mesa ${esc(koTable(key,r,i))}</div>
+      ${gameGrid(id,m.games,!ready)}<div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div></div>`;
   }).join('')}</div>`).join('');
 }
 function renderTree(key,tree){
@@ -683,7 +702,7 @@ function matchCard(key,tree,r,i){
   return `<div class="card">
     <div class="${rowCls(m.a)} ${m.winner&&m.winner===m.a?'win':''}"><span>${who(m.a)}</span></div>
     <div class="${rowCls(m.b)} ${m.winner&&m.winner===m.b?'win':''}"><span>${who(m.b)}</span></div>
-    <div class="muted">${m.sa!==null?m.sa+'-'+m.sb:''}</div>
+    <div class="muted">Mesa ${esc(koTable(key,r,i))}${m.sa!==null?' · '+m.sa+'-'+m.sb:''}</div>
   </div>`;
 }
 function saveKO(key,r,i,focusId){
@@ -721,7 +740,7 @@ function importJSON(e){
 }
 function newTournament(){
   if(!confirm('Esto borra inscritos, grupos y resultados. ¿Continuar?')) return;
-  S.players=[]; S.groups=null; S.koMain=null; S.koCons=null; save(); renderAll(); msg('Nuevo torneo listo.');
+  S.players=[]; S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); msg('Nuevo torneo listo.');
 }
 
 /* ---------- Plantilla vacía para imprimir ---------- */
@@ -729,8 +748,8 @@ function koBlank(n,key){
   if(n<2) return '';
   let B=2; while(B<n) B*=2;
   const sizes=[]; for(let s=B/2;s>=1;s/=2) sizes.push(s);
-  const panel=sizes.map((s,r)=>`<div class="rres"><h4>${roundName(new Array(s))}</h4>${Array.from({length:s},(_,i)=>`<div class="rrow"><div class="rnames"><div><span class="nlab">Jugador 1:</span><span class="line"></span></div><div><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`).join('')}</div>`).join('');
-  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div></div>`)}</div>${panel}${key==='main'&&sizes.length>=2?thirdBlank():''}`;
+  const panel=sizes.map((s,r)=>`<div class="rres"><h4>${roundName(new Array(s))}</h4>${Array.from({length:s},(_,i)=>`<div class="rrow"><div class="rnames"><div><span class="nlab">Jugador 1:</span><span class="line"></span></div><div><span class="nlab">Jugador 2:</span><span class="line"></span></div></div><div>Mesa: <span class="line" style="min-width:4em"></span></div>${gameGrid(`tk-${key}-${r}-${i}`,null,false)}</div>`).join('')}</div>`).join('');
+  return `<div class="tree">${bkHTML(sizes,(r,i)=>`<div class="card"><div class="r nrow"><span class="nlab">Jugador 1:</span><span class="line"></span></div><div class="r nrow"><span class="nlab">Jugador 2:</span><span class="line"></span></div><div class="muted">Mesa: ____</div></div>`)}</div>${panel}${key==='main'&&sizes.length>=2?thirdBlank():''}`;
 }
 /* Botón "Imprimir / PDF": con grupos imprime grupos y eliminatorias (casillas vacías incluidas); sin grupos, la plantilla vacía */
 function printAll(){
@@ -752,7 +771,7 @@ function printTemplate(){
     const matches=orderNoBack(pairs).map(([a,b],mi)=>`<tr class="mrow"><td class="names"><span class="line"></span></td><td>${gameGrid(`tg-${gi}-${mi}`,null,false)}</td><td class="names"><span class="line"></span></td><td class="muted">Árbitro: ____________</td></tr>`).join('');
     const standings=idx.map(p=>`<tr><td>${p+1}</td><td><span class="line"></span></td><td></td><td></td><td></td><td></td><td></td></tr>`).join('');
     h+=`<div class="gblock">
-      <h3>Grupo ${gi+1} <span class="muted">(${sz} jugadores)</span></h3>
+      <h3>Grupo ${gi+1} <span class="muted">(${sz} jugadores)</span> &nbsp; Mesa: <span class="line" style="min-width:4em"></span></h3>
       <table><tbody>${matches}</tbody></table>
       <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>
     </div>`;
@@ -772,11 +791,6 @@ $('file').addEventListener('change', async e=>{
   const f=e.target.files[0]; if(!f) return;
   $('bulk').value=await f.text(); msg('Archivo cargado. Pulsa "Añadir a la lista" o "Sustituir".');
 });
-/* Las líneas se miden sobre el diseño actual: al entrar en modo impresión (la hoja cambia de ancho) o al cambiar el tamaño, se vuelven a calcular */
-const printMQ=matchMedia('print');
-const onPrintMQ=e=>{ if(e.matches) drawLines(); };
-if(printMQ.addEventListener) printMQ.addEventListener('change',onPrintMQ); else printMQ.addListener(onPrintMQ);
-window.addEventListener('resize',()=>{ if(!document.body.classList.contains('tplmode')) drawLines(); });
 renderAll();
 tab('inscritos');
 </script>
