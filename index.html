@@ -275,7 +275,7 @@ function addPlayers(names,replace){
     if(seen.has(k)){ dup++; continue; }
     seen.add(k); S.players.push({id:uid(),name:n}); added++;
   }
-  S.groups=null; S.koMain=null; S.koCons=null; S.third=null;
+  S.groups=null; S.history=[]; S.koMain=null; S.koCons=null; S.third=null;
   save(); renderAll();
   $('bulk').value='';
   msg(`Añadidos ${added}${dup?` (${dup} repetidos ignorados)`:''}. Total: ${S.players.length}.`);
@@ -283,12 +283,12 @@ function addPlayers(names,replace){
 function removePlayer(id){
   if(S.groups && !confirm('Quitar un inscrito borrará los grupos y los resultados. ¿Continuar?')) return;
   S.players=S.players.filter(p=>p.id!==id);
-  S.groups=null; S.koMain=null; S.koCons=null; S.third=null;
+  S.groups=null; S.history=[]; S.koMain=null; S.koCons=null; S.third=null;
   save(); renderAll();
 }
 function setSetting(k,v){
   if(S.groups && (k==='advance'||k==='toWin') && !confirm('Cambiar este ajuste borrará los grupos y los resultados. ¿Continuar?')){ renderSettings(); return; }
-  S[k]=v; S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
+  S[k]=v; S.groups=null; S.history=[]; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
 }
 function renderSettings(){
   $('tname').value=S.name; $('advance').value=S.advance; $('consol').checked=S.consolation;
@@ -302,7 +302,7 @@ function setSeed(id,val){
   const n=val===''?null:+val;
   if(n) S.players.forEach(p=>{ if(p.seed===n) p.seed=null; });
   const p=S.players.find(x=>x.id===id); if(p) p.seed=n;
-  S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
+  S.groups=null; S.history=[]; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
 }
 function renderPlayers(){
   $('count').textContent=S.players.length;
@@ -378,10 +378,10 @@ function generateGroups(){
       return {id:uid(),a,b,sa:null,sb:null,ref};
     });
   });
-  S.groups=groups; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); tab('grupos');
+  S.groups=groups; S.history=[]; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); tab('grupos');
 }
-function groupStats(gi){
-  const G=S.groups[gi];
+function groupStats(gi,grp){
+  const G=grp||S.groups[gi];
   const rows=G.players.map(id=>({id,pj:0,pg:0,pp:0,gw:0,gl:0,pw:0,pl:0}));
   const row=id=>rows.find(r=>r.id===id);
   const played=G.matches.filter(m=>m.sa!==null&&m.sb!==null);
@@ -485,9 +485,25 @@ function saveGroupMatch(gi,mi,focusId){
   m.games=r.gs; m.sa=r.sa; m.sb=r.sb; save(); renderAll(); restoreFocus(focusId); msg('Resultado guardado.');
 }
 function restoreFocus(fid){ if(fid && $(fid)) $(fid).focus(); }
+/* Fases anteriores de grupos: solo lectura, con sus resultados para imprimir */
+function renderHistory(){
+  return (S.history||[]).map((stage,si)=>`<div class="gblock"><h2>${esc(stage.label)}</h2>`+stage.groups.map((g,gi)=>{
+    const matches=g.matches.map((m,mi)=>`<tr class="mrow">
+        <td class="names"><b>${esc(nm(m.a))}</b></td>
+        <td>${gameGrid(`hh-${si}-${gi}-${mi}`,m.games,true)}</td>
+        <td class="names"><b>${esc(nm(m.b))}</b></td>
+        <td class="muted">${m.sa!==null?`<span class="score">${m.sa}-${m.sb}</span>`:''}</td></tr>`).join('');
+    const standings=groupStats(gi,g).map((r,pos)=>`<tr><td>${pos+1}</td><td>${esc(nm(r.id))}</td><td>${r.pj}</td><td>${r.pg}</td><td>${r.pp}</td><td>${r.gw}</td><td>${r.gl}</td></tr>`).join('');
+    return `<div class="gblock">
+      <h3>${esc(g.label||('Grupo '+(gi+1)))} <span class="muted">(${g.players.length} jugadores)</span></h3>
+      <table><tbody>${matches}</tbody></table>
+      <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>
+    </div>`;
+  }).join('')+'</div>').join('');
+}
 function renderGroups(){
   if(!S.groups){ $('groups').innerHTML='<p class="muted">Aún no hay grupos. Genéralos en la pestaña Inscritos.</p>'; $('kohint').textContent=''; return; }
-  $('groups').innerHTML=S.groups.map((g,gi)=>{
+  $('groups').innerHTML=renderHistory()+S.groups.map((g,gi)=>{
     const matches=g.matches.map((m,mi)=>{
       const id=`gg-${gi}-${mi}`;
       GRID_COMMIT[id]=fid=>saveGroupMatch(gi,mi,fid);
@@ -745,7 +761,7 @@ function importJSON(e){
 }
 function newTournament(){
   if(!confirm('Esto borra inscritos, grupos y resultados. ¿Continuar?')) return;
-  S.players=[]; S.groups=null; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); msg('Nuevo torneo listo.');
+  S.players=[]; S.groups=null; S.history=[]; S.koMain=null; S.koCons=null; S.third=null; save(); renderAll(); msg('Nuevo torneo listo.');
 }
 
 /* ---------- Plantilla vacía para imprimir ---------- */
@@ -820,7 +836,8 @@ function createManualGroups(){
   setGroupsFrom(lists,null); tab('grupos');
 }
 /* Crea grupos a partir de listas de ids: partidos todos contra todos, sin resultados */
-function setGroupsFrom(lists,labels){
+function setGroupsFrom(lists,labels,keepHistory){
+  if(!keepHistory) S.history=[];
   S.groups=lists.map((ids,gi)=>{
     const draw={}; ids.forEach(p=>draw[p]=Math.random());
     const pairs=[]; for(let i=0;i<ids.length;i++) for(let j=i+1;j<ids.length;j++) pairs.push([ids[i],ids[j]]);
@@ -841,7 +858,8 @@ function regroupByStandings(){
   if(!S.groups){ msg('Primero genera los grupos.'); return; }
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina todos los partidos de grupo antes de reagrupar.'); return; }
   if(S.groups.length<2){ msg('Hacen falta al menos 2 grupos para reagrupar.'); return; }
-  if(!confirm('Reagrupar borrará los resultados de grupo actuales y las eliminatorias. ¿Continuar?')) return;
+  if(!confirm('Se crearán grupos nuevos con primeros, intermedios y últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
+  S.history=[...(S.history||[]),{label:`Fase de grupos ${(S.history||[]).length+1}`,groups:S.groups}];
   const rat=(w,l)=>l===0?(w>0?Infinity:0):w/l;
   const cmpD=(a,b)=>a>b?-1:a<b?1:0;
   // Ranking de resultados entre grupos: más partidos ganados, después cociente de juegos, después cociente de puntos
@@ -867,7 +885,7 @@ function regroupByStandings(){
     lists.push(order.slice(idx,idx+sz)); idx+=sz;
     labels.push(i===0?'Primeros':i===k-1?'Últimos':`Intermedio ${i}`);
   });
-  setGroupsFrom(lists,labels); tab('grupos');
+  setGroupsFrom(lists,labels,true); tab('grupos');
   msg(`Reagrupado en ${k} grupos: primeros, intermedios por resultados y últimos.`);
 }
 function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
