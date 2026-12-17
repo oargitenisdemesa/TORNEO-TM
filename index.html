@@ -171,7 +171,7 @@
   <h2>Fase de grupos</h2>
   <p class="muted">Introduce cada partido juego a juego (ej.: 11-9 11-7 9-11 11-8). Gana quien llegue a <span id="towinTxt">3</span> juegos (máximo <span id="maxTxt">5</span>). Desempate entre empatados: resultado entre ellos, cociente de juegos, cociente de puntos y sorteo.</p>
   <div id="groups"></div>
-  <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button><span class="muted">Primeros de cada grupo juntos, últimos juntos y, si hay, los puestos intermedios en grupos propios. Borra los resultados actuales de grupo.</span></div>
+  <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button><span class="muted">Grupo de primeros, grupos intermedios (según resultados) y grupo de últimos. Borra los resultados actuales de grupo.</span></div>
   <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
 </section>
 
@@ -842,17 +842,33 @@ function regroupByStandings(){
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina todos los partidos de grupo antes de reagrupar.'); return; }
   if(S.groups.length<2){ msg('Hacen falta al menos 2 grupos para reagrupar.'); return; }
   if(!confirm('Reagrupar borrará los resultados de grupo actuales y las eliminatorias. ¿Continuar?')) return;
-  const st=S.groups.map((_,gi)=>groupStats(gi).map(r=>r.id));
-  const maxLen=Math.max(...st.map(a=>a.length));
+  const rat=(w,l)=>l===0?(w>0?Infinity:0):w/l;
+  const cmpD=(a,b)=>a>b?-1:a<b?1:0;
+  // Ranking de resultados entre grupos: más partidos ganados, después cociente de juegos, después cociente de puntos
+  const cmpRes=(a,b)=>(b.pg-a.pg)||cmpD(rat(a.gw,a.gl),rat(b.gw,b.gl))||cmpD(rat(a.pw,a.pl),rat(b.pw,b.pl));
+  const firsts=[], mids=[], lasts=[];
+  S.groups.forEach((_,gi)=>{
+    const st=groupStats(gi);
+    firsts.push(st[0]);
+    lasts.push(st[st.length-1]);
+    st.slice(1,-1).forEach(r=>mids.push(r));
+  });
+  firsts.sort(cmpRes); mids.sort(cmpRes); lasts.sort(cmpRes);
+  // Orden global: primeros, intermedios de mejor a peor y últimos; después se corta en grupos de tamaño parecido
+  const order=[...firsts,...mids,...lasts].map(r=>r.id);
+  const N=order.length, S0=Math.max(...S.groups.map(g=>g.players.length));
+  const k=Math.ceil(N/S0), base=Math.floor(N/k), extra=N%k;
+  if(base<2){ msg('No hay suficientes jugadores para formar grupos de al menos 2.'); return; }
+  const sizes=Array(k).fill(base);
+  for(let i=0;i<extra;i++) sizes[k-1-i]++;
   const lists=[], labels=[];
-  const lbl=pos=>pos===0?'Primeros':pos===maxLen-1?'Últimos':`Puesto ${pos+1}.º`;
-  for(let pos=0;pos<maxLen;pos++){
-    const ids=st.map(a=>a[pos]).filter(Boolean);
-    if(ids.length<2) continue;
-    lists.push(ids); labels.push(lbl(pos));
-  }
+  let idx=0;
+  sizes.forEach((sz,i)=>{
+    lists.push(order.slice(idx,idx+sz)); idx+=sz;
+    labels.push(i===0?'Primeros':i===k-1?'Últimos':`Intermedio ${i}`);
+  });
   setGroupsFrom(lists,labels); tab('grupos');
-  msg(`Reagrupado: ${lists.length} grupo(s) nuevo(s) por puesto.`);
+  msg(`Reagrupado en ${k} grupos: primeros, intermedios por resultados y últimos.`);
 }
 function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
 
