@@ -145,6 +145,10 @@
     <button class="p" onclick="generateGroups()">Generar grupos</button>
     <span class="muted">Los sobrantes entran desde el último cabeza de serie hacia atrás.</span>
   </div>
+  <div class="row">
+    <button class="s" onclick="toggleManual()">Asignar grupos a mano</button>
+  </div>
+  <div id="manual" hidden></div>
 
   <h3>Plantilla vacía para imprimir</h3>
   <p class="muted">Imprime la organización del torneo sin inscritos, con los huecos en blanco. No se guarda.</p>
@@ -167,6 +171,7 @@
   <h2>Fase de grupos</h2>
   <p class="muted">Introduce cada partido juego a juego (ej.: 11-9 11-7 9-11 11-8). Gana quien llegue a <span id="towinTxt">3</span> juegos (máximo <span id="maxTxt">5</span>). Desempate entre empatados: resultado entre ellos, cociente de juegos, cociente de puntos y sorteo.</p>
   <div id="groups"></div>
+  <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button><span class="muted">Primeros de cada grupo juntos, últimos juntos y, si hay, los puestos intermedios en grupos propios. Borra los resultados actuales de grupo.</span></div>
   <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
 </section>
 
@@ -498,7 +503,7 @@ function renderGroups(){
     const standings=st.map((r,pos)=>`<tr class="${pos<S.advance?'q':''}"><td>${pos+1}</td><td>${esc(nm(r.id))}</td><td>${r.pj}</td><td>${r.pg}</td><td>${r.pp}</td><td>${r.gw}</td><td>${r.gl}</td></tr>`).join('');
     return `<div class="gblock">
       <p class="printonly muted">${esc(S.name)}</p>
-      <h3>Grupo ${gi+1} <span class="muted">(${g.players.length} jugadores)</span> <span class="table-no">Mesa ${esc(groupTable(gi))}</span></h3>
+      <h3>${esc(g.label||('Grupo '+(gi+1)))} <span class="muted">(${g.players.length} jugadores)</span> <span class="table-no">Mesa ${esc(groupTable(gi))}</span></h3>
       <div class="tablebox noprint"><label>Mesa del grupo <input type="text" value="${esc(g.table||'')}" onchange="setGroupTable(${gi},this.value)" placeholder="${esc(groupTable(gi))}"></label></div>
       <table><tbody>${matches}</tbody></table>
       <table><thead><tr><th>#</th><th>Jugador</th><th>PJ</th><th>PG</th><th>PP</th><th>JG</th><th>JP</th></tr></thead><tbody>${standings}</tbody></table>
@@ -785,7 +790,71 @@ function printTemplate(){
   window.addEventListener('afterprint',()=>document.body.classList.remove('tplmode'),{once:true});
   window.print();
 }
-function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); }
+/* ---------- Grupos a mano ---------- */
+function toggleManual(){ const b=$('manual'); b.hidden=!b.hidden; renderManual(); }
+function setAssignG(v){ S.assignG=Math.max(1,Math.min(16,+v||1)); save(); renderManual(); }
+function setAssign(id,val){ S.assign=S.assign||{}; if(val==='') delete S.assign[id]; else S.assign[id]=+val; save(); renderManual(); }
+function renderManual(){
+  const box=$('manual'); if(!box || box.hidden) return;
+  const G=S.assignG||4, a=S.assign||{};
+  const counts=Array.from({length:G},(_,k)=>S.players.filter(p=>a[p.id]===k+1).length);
+  const rows=S.players.map(p=>`<tr><td>${esc(p.name)}</td><td><select onchange="setAssign('${p.id}',this.value)">${
+    Array.from({length:G+1},(_,k)=>k===0?'<option value="">–</option>':`<option value="${k}" ${a[p.id]===k?'selected':''}>Grupo ${k}</option>`).join('')
+  }</select></td></tr>`).join('');
+  box.innerHTML=`<h3>Asignación manual</h3>
+    <p class="muted">Elige el grupo de cada inscrito en el desplegable. Todos deben estar asignados y cada grupo necesita al menos 2 jugadores.</p>
+    <div class="row"><label>Número de grupos <input type="number" min="1" max="16" value="${G}" style="width:5em" onchange="setAssignG(this.value)"></label>
+    <span class="muted">${counts.map((c,k)=>`Grupo ${k+1}: ${c}`).join(' · ')}</span></div>
+    <table><thead><tr><th>Inscrito</th><th>Grupo</th></tr></thead><tbody>${rows||'<tr><td colspan="2" class="muted">Sin inscritos.</td></tr>'}</tbody></table>
+    <div class="row"><button class="p" onclick="createManualGroups()">Crear grupos con esta asignación</button></div>`;
+}
+function createManualGroups(){
+  const a=S.assign||{}, G=S.assignG||4;
+  const bad=S.players.filter(p=>!(a[p.id]>=1 && a[p.id]<=G));
+  if(bad.length){ msg(`Falta asignar grupo a ${bad.length} inscrito(s).`); return; }
+  const lists=Array.from({length:G},()=>[]);
+  S.players.forEach(p=>lists[a[p.id]-1].push(p.id));
+  const small=lists.findIndex(l=>l.length<2);
+  if(small>=0){ msg(`El grupo ${small+1} necesita al menos 2 jugadores.`); return; }
+  if(S.groups && !confirm('Crear grupos nuevos borrará los resultados actuales. ¿Continuar?')) return;
+  setGroupsFrom(lists,null); tab('grupos');
+}
+/* Crea grupos a partir de listas de ids: partidos todos contra todos, sin resultados */
+function setGroupsFrom(lists,labels){
+  S.groups=lists.map((ids,gi)=>{
+    const draw={}; ids.forEach(p=>draw[p]=Math.random());
+    const pairs=[]; for(let i=0;i<ids.length;i++) for(let j=i+1;j<ids.length;j++) pairs.push([ids[i],ids[j]]);
+    const refCount={}; ids.forEach(p=>refCount[p]=0);
+    const matches=orderNoBack(pairs).map(([a,b])=>{
+      const cands=ids.filter(p=>p!==a&&p!==b).sort((x,y)=>refCount[x]-refCount[y]);
+      const ref=cands[0]||null; if(ref) refCount[ref]++;
+      return {id:uid(),a,b,sa:null,sb:null,ref};
+    });
+    const g={players:[...ids],matches,draw,table:''};
+    if(labels&&labels[gi]) g.label=labels[gi];
+    return g;
+  });
+  S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
+}
+/* Reagrupa según la clasificación final de cada grupo: primeros juntos, últimos juntos, y los puestos intermedios en grupos propios */
+function regroupByStandings(){
+  if(!S.groups){ msg('Primero genera los grupos.'); return; }
+  if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina todos los partidos de grupo antes de reagrupar.'); return; }
+  if(S.groups.length<2){ msg('Hacen falta al menos 2 grupos para reagrupar.'); return; }
+  if(!confirm('Reagrupar borrará los resultados de grupo actuales y las eliminatorias. ¿Continuar?')) return;
+  const st=S.groups.map((_,gi)=>groupStats(gi).map(r=>r.id));
+  const maxLen=Math.max(...st.map(a=>a.length));
+  const lists=[], labels=[];
+  const lbl=pos=>pos===0?'Primeros':pos===maxLen-1?'Últimos':`Puesto ${pos+1}.º`;
+  for(let pos=0;pos<maxLen;pos++){
+    const ids=st.map(a=>a[pos]).filter(Boolean);
+    if(ids.length<2) continue;
+    lists.push(ids); labels.push(lbl(pos));
+  }
+  setGroupsFrom(lists,labels); tab('grupos');
+  msg(`Reagrupado: ${lists.length} grupo(s) nuevo(s) por puesto.`);
+}
+function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
 
 $('file').addEventListener('change', async e=>{
   const f=e.target.files[0]; if(!f) return;
