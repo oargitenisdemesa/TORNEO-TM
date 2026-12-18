@@ -822,18 +822,21 @@ function renderManual(){
     <div class="row"><label>Número de grupos <input type="number" min="1" max="16" value="${G}" style="width:5em" onchange="setAssignG(this.value)"></label>
     <span class="muted">${counts.map((c,k)=>`Grupo ${k+1}: ${c}`).join(' · ')}</span></div>
     <table><thead><tr><th>Inscrito</th><th>Grupo</th></tr></thead><tbody>${rows||'<tr><td colspan="2" class="muted">Sin inscritos.</td></tr>'}</tbody></table>
-    <div class="row"><button class="p" onclick="createManualGroups()">Crear grupos con esta asignación</button></div>`;
+    <div class="row"><button class="p" onclick="createManualGroups()">Crear grupos con esta asignación</button></div>
+    <div class="msg" id="mmsg"></div>`;
 }
+function mmsg(t){ const el=$('mmsg'); if(el) el.textContent=t; else msg(t); }
 function createManualGroups(){
   const a=S.assign||{}, G=S.assignG||4;
   const bad=S.players.filter(p=>!(a[p.id]>=1 && a[p.id]<=G));
-  if(bad.length){ msg(`Falta asignar grupo a ${bad.length} inscrito(s).`); return; }
+  if(bad.length){ mmsg(`Falta asignar grupo a ${bad.length} inscrito(s).`); return; }
   const lists=Array.from({length:G},()=>[]);
   S.players.forEach(p=>lists[a[p.id]-1].push(p.id));
   const small=lists.findIndex(l=>l.length<2);
-  if(small>=0){ msg(`El grupo ${small+1} necesita al menos 2 jugadores.`); return; }
+  if(small>=0){ mmsg(`El grupo ${small+1} necesita al menos 2 jugadores.`); return; }
   if(S.groups && !confirm('Crear grupos nuevos borrará los resultados actuales. ¿Continuar?')) return;
   setGroupsFrom(lists,null); tab('grupos');
+  msg(`Grupos creados con la asignación manual (${G}).`);
 }
 /* Crea grupos a partir de listas de ids: partidos todos contra todos, sin resultados */
 function setGroupsFrom(lists,labels,keepHistory){
