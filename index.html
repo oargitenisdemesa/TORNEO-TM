@@ -213,6 +213,14 @@
 const KEY='tm-torneo-v1';
 const DEF={name:'Torneo individual de tenis de mesa',seeds:4,advance:2,toWin:3,consolation:true,players:[],groups:null,koMain:null,koCons:null,third:null};
 let S=load();
+/* Nombres de fase anteriores -> nuevos, para torneos ya guardados */
+function migrateLabels(){
+  const map={'Fase T\u00edtulo':'FASE POR EL TÍTULO','Fase consolaci\u00f3n':'FASE DE CONSOLACIÓN'};
+  const fix=gs=>(gs||[]).forEach(g=>{ if(g&&map[g.label]) g.label=map[g.label]; });
+  fix(S.groups);
+  (S.history||[]).forEach(h=>fix(h.groups));
+}
+migrateLabels();
 
 function load(){ try{ const d=JSON.parse(localStorage.getItem(KEY)); return d?{...structuredClone(DEF),...d}:structuredClone(DEF); }catch(e){ return structuredClone(DEF); } }
 function save(){ localStorage.setItem(KEY,JSON.stringify(S)); }
@@ -775,7 +783,7 @@ function exportJSON(){
 function importJSON(e){
   const f=e.target.files[0]; if(!f) return;
   const r=new FileReader();
-  r.onload=()=>{ try{ S={...structuredClone(DEF),...JSON.parse(r.result)}; save(); renderAll(); msg('Torneo importado.'); }catch(err){ msg('Archivo no válido.'); } };
+  r.onload=()=>{ try{ S={...structuredClone(DEF),...JSON.parse(r.result)}; migrateLabels(); save(); renderAll(); msg('Torneo importado.'); }catch(err){ msg('Archivo no válido.'); } };
   r.readAsText(f);
 }
 function newTournament(){
@@ -892,12 +900,12 @@ function regroupByStandings(skipConfirm){
     lasts.push(...st.slice(nTop));
   });
   firsts.sort(cmpRes); lasts.sort(cmpRes);
-  const lists=[firsts.map(r=>r.id), lasts.map(r=>r.id)], labels=['Fase Título','Fase consolación'];
+  const lists=[firsts.map(r=>r.id), lasts.map(r=>r.id)], labels=['FASE POR EL TÍTULO','FASE DE CONSOLACIÓN'];
   if(lists.some(l=>l.length<2)){ msg('Algún grupo quedaría con menos de 2 jugadores. No se reagrupa.'); return; }
   if(!skipConfirm && !confirm('Se crearán dos grupos nuevos: Primeros y Últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
   S.history=[...(S.history||[]),{label:`Fase de grupos ${(S.history||[]).length+1}`,groups:S.groups}];
   setGroupsFrom(lists,labels,true); tab('grupos');
-  msg(`Reagrupado en 2 grupos: Fase Título (${lists[0].length}) y Fase consolación (${lists[1].length}).`);
+  msg(`Reagrupado en 2 grupos: FASE POR EL TÍTULO (${lists[0].length}) y FASE DE CONSOLACIÓN (${lists[1].length}).`);
 }
 /* Deshace la última reagrupación: vuelve a la fase anterior (con sus resultados) y reagrupa de nuevo */
 function rehacerReagrupacion(){
@@ -920,7 +928,7 @@ function activarClasGrupos(){
 }
 function renderClasGrupos(){
   const box=$('clas');
-  const hayReagrupacion=S.groups&&S.groups.some(g=>g.label==='Fase Título');
+  const hayReagrupacion=S.groups&&S.groups.some(g=>g.label==='FASE POR EL TÍTULO');
   const todoJugado=hayReagrupacion&&S.groups.every((_,gi)=>groupDone(gi));
   const botonVolver='<div class="row noprint"><button class="s" onclick="S.clasGrupos=false;save();renderAll()">Ver clasificación de eliminatorias</button></div>';
   if(!todoJugado){
@@ -928,14 +936,14 @@ function renderClasGrupos(){
     return;
   }
   let puesto=0;
-  const bloques=['Fase Título','Fase consolación'].map(lbl=>{
+  const bloques=['FASE POR EL TÍTULO','FASE DE CONSOLACIÓN'].map(lbl=>{
     const g=S.groups.find(x=>x.label===lbl); if(!g) return '';
     const gi=S.groups.indexOf(g);
     const filas=groupStats(gi).map(r=>{ puesto++; return `<tr class="${puesto<=3?'q':''}"><td>${puesto}.º</td><td>${esc(nm(r.id))}</td></tr>`; }).join('');
     return `<h3>${esc(lbl)}</h3><table><thead><tr><th>Puesto</th><th>Jugador</th></tr></thead><tbody>${filas}</tbody></table>`;
   }).join('');
   box.innerHTML=`<p class="printonly muted">${esc(S.name)}</p>${bloques}
-    <p class="muted">Primero la Fase Título, con los jugadores ordenados por sus resultados dentro de su grupo, y después la Fase consolación con el mismo criterio.</p>
+    <p class="muted">Primero la FASE POR EL TÍTULO, con los jugadores ordenados por sus resultados dentro de su grupo, y después la FASE DE CONSOLACIÓN con el mismo criterio.</p>
     ${botonVolver}`;
 }
 function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
