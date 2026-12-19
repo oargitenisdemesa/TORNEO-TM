@@ -172,7 +172,7 @@
   <p class="muted">Introduce cada partido juego a juego (ej.: 11-9 11-7 9-11 11-8). Gana quien llegue a <span id="towinTxt">3</span> juegos (máximo <span id="maxTxt">5</span>). Desempate entre empatados: resultado entre ellos, cociente de juegos, cociente de puntos y sorteo.</p>
   <div id="groups"></div>
   <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button> <button class="s" onclick="rehacerReagrupacion()">Rehacer reagrupación</button><span class="muted">Grupo de primeros, grupos intermedios (según resultados) y grupo de últimos. Borra los resultados actuales de grupo.</span></div>
-  <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
+  <div class="row"><button class="s" onclick="activarClasGrupos()">Clasificación por grupos</button> <button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
 </section>
 
 <!-- ============ ELIMINATORIAS ============ -->
@@ -227,6 +227,7 @@ function rankBracket(tree,offset){
   return out;
 }
 function renderClas(){
+  if(S.clasGrupos) return renderClasGrupos();
   const box=$('clas');
   if(!S.koMain){ box.innerHTML='<p class="muted">Cuando termines el torneo aparecerá aquí la clasificación.</p>'; return; }
   const doneMain=bracketDone(S.koMain), doneCons=!S.consolation||bracketDone(S.koCons);
@@ -637,6 +638,7 @@ function seedLists(){
   return {q,rest};
 }
 function createKO(){
+  S.clasGrupos=false;
   if(!S.groups){ msg('Primero genera los grupos.'); return; }
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina la fase de grupos antes de crear las eliminatorias.'); return; }
   const {q,rest}=seedLists();
@@ -868,37 +870,20 @@ function regroupByStandings(skipConfirm){
   const cmpD=(a,b)=>a>b?-1:a<b?1:0;
   // Ranking entre grupos: más partidos ganados, después cociente de juegos, después cociente de puntos
   const cmpRes=(a,b)=>(b.pg-a.pg)||cmpD(rat(a.gw,a.gl),rat(b.gw,b.gl))||cmpD(rat(a.pw,a.pl),rat(b.pw,b.pl));
-  // Dos primeros de cada grupo -> Primeros; dos últimos -> Últimos; el resto -> intermedios
-  const firsts=[], mids=[], lasts=[];
+  // Dos primeros de cada grupo -> Primeros; todos los demás -> Últimos
+  const firsts=[], lasts=[];
   S.groups.forEach((_,gi)=>{
-    const st=groupStats(gi), n=st.length;
-    const nTop=Math.min(2,n), nBot=Math.min(2,n-nTop);
+    const st=groupStats(gi), nTop=Math.min(2,st.length);
     firsts.push(...st.slice(0,nTop));
-    lasts.push(...st.slice(n-nBot));
-    mids.push(...st.slice(nTop,n-nBot));
+    lasts.push(...st.slice(nTop));
   });
-  firsts.sort(cmpRes); mids.sort(cmpRes); lasts.sort(cmpRes);
-  // Total impar: el peor de los intermedios pasa a Últimos, que queda con un jugador más
-  const N=firsts.length+mids.length+lasts.length;
-  if(N%2===1 && mids.length>0){ lasts.push(mids.pop()); lasts.sort(cmpRes); }
-  // Intermedios en grupos de tamaño parecido (el sobrante va a los últimos intermedios)
-  const S0=Math.max(...S.groups.map(g=>g.players.length));
-  const M=mids.length, km=M>0?Math.ceil(M/S0):0;
-  const lists=[firsts.map(r=>r.id)], labels=['Primeros'];
-  if(km>0){
-    const base=Math.floor(M/km), extra=M%km;
-    const sizes=Array(km).fill(base);
-    for(let i=0;i<extra;i++) sizes[km-1-i]++;
-    const midIds=mids.map(r=>r.id);
-    let idx=0;
-    sizes.forEach((sz,i)=>{ lists.push(midIds.slice(idx,idx+sz)); labels.push(`Intermedio ${i+1}`); idx+=sz; });
-  }
-  lists.push(lasts.map(r=>r.id)); labels.push('Últimos');
+  firsts.sort(cmpRes); lasts.sort(cmpRes);
+  const lists=[firsts.map(r=>r.id), lasts.map(r=>r.id)], labels=['Primeros','Últimos'];
   if(lists.some(l=>l.length<2)){ msg('Algún grupo quedaría con menos de 2 jugadores. No se reagrupa.'); return; }
-  if(!skipConfirm && !confirm('Se crearán grupos nuevos: Primeros, intermedios y Últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
+  if(!skipConfirm && !confirm('Se crearán dos grupos nuevos: Primeros y Últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
   S.history=[...(S.history||[]),{label:`Fase de grupos ${(S.history||[]).length+1}`,groups:S.groups}];
   setGroupsFrom(lists,labels,true); tab('grupos');
-  msg(`Reagrupado en ${lists.length} grupos: Primeros, ${km} intermedio(s) y Últimos.`);
+  msg(`Reagrupado en 2 grupos: Primeros (${lists[0].length}) y Últimos (${lists[1].length}).`);
 }
 /* Deshace la última reagrupación: vuelve a la fase anterior (con sus resultados) y reagrupa de nuevo */
 function rehacerReagrupacion(){
@@ -914,6 +899,34 @@ function rehacerReagrupacion(){
   S.koMain=null; S.koCons=null; S.third=null;
   save();
   regroupByStandings(true);
+}
+/* Clasificación final por reagrupación: Primeros, después intermedios, y al final Últimos. Dentro de cada grupo, por sus resultados */
+function activarClasGrupos(){
+  S.clasGrupos=true; save(); renderAll(); tab('clas');
+}
+function renderClasGrupos(){
+  const box=$('clas');
+  const hayReagrupacion=S.groups&&S.groups.some(g=>g.label==='Primeros');
+  const todoJugado=hayReagrupacion&&S.groups.every((_,gi)=>groupDone(gi));
+  const botonVolver='<div class="row noprint"><button class="s" onclick="S.clasGrupos=false;save();renderAll()">Ver clasificación de eliminatorias</button></div>';
+  if(!todoJugado){
+    box.innerHTML='<p class="muted">Reagrupa por clasificación y termina todos los partidos de grupo para ver esta clasificación.</p>'+botonVolver;
+    return;
+  }
+  const ordered=[
+    ...S.groups.filter(g=>g.label==='Primeros'),
+    ...S.groups.filter(g=>g.label&&g.label.startsWith('Intermedio')),
+    ...S.groups.filter(g=>g.label==='Últimos')
+  ];
+  const list=[];
+  ordered.forEach(g=>{
+    const gi=S.groups.indexOf(g);
+    groupStats(gi).forEach(r=>list.push({id:r.id,grupo:g.label}));
+  });
+  box.innerHTML=`<p class="printonly muted">${esc(S.name)}</p>
+    <table><thead><tr><th>Puesto</th><th>Jugador</th><th>Grupo</th></tr></thead><tbody>${list.map((x,i)=>`<tr class="${i<3?'q':''}"><td>${i+1}.º</td><td>${esc(nm(x.id))}</td><td>${esc(x.grupo)}</td></tr>`).join('')}</tbody></table>
+    <p class="muted">Primeros van delante, después los intermedios por grupo y al final los Últimos. Dentro de cada grupo, el orden es el de sus resultados.</p>
+    ${botonVolver}`;
 }
 function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
 
