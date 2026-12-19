@@ -171,7 +171,7 @@
   <h2>Fase de grupos</h2>
   <p class="muted">Introduce cada partido juego a juego (ej.: 11-9 11-7 9-11 11-8). Gana quien llegue a <span id="towinTxt">3</span> juegos (máximo <span id="maxTxt">5</span>). Desempate entre empatados: resultado entre ellos, cociente de juegos, cociente de puntos y sorteo.</p>
   <div id="groups"></div>
-  <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button><span class="muted">Grupo de primeros, grupos intermedios (según resultados) y grupo de últimos. Borra los resultados actuales de grupo.</span></div>
+  <div class="row"><button class="s" onclick="regroupByStandings()">Reagrupar por clasificación</button> <button class="s" onclick="rehacerReagrupacion()">Rehacer reagrupación</button><span class="muted">Grupo de primeros, grupos intermedios (según resultados) y grupo de últimos. Borra los resultados actuales de grupo.</span></div>
   <div class="row"><button class="p" onclick="createKO()">Crear eliminatorias</button><span class="muted" id="kohint"></span></div>
 </section>
 
@@ -860,7 +860,7 @@ function setGroupsFrom(lists,labels,keepHistory){
   S.koMain=null; S.koCons=null; S.third=null; save(); renderAll();
 }
 /* Reagrupa según la clasificación final de cada grupo: primeros juntos, últimos juntos, y los puestos intermedios en grupos propios */
-function regroupByStandings(){
+function regroupByStandings(skipConfirm){
   if(!S.groups){ msg('Primero genera los grupos.'); return; }
   if(!S.groups.every((_,gi)=>groupDone(gi))){ msg('Termina todos los partidos de grupo antes de reagrupar.'); return; }
   if(S.groups.length<2){ msg('Hacen falta al menos 2 grupos para reagrupar.'); return; }
@@ -895,10 +895,25 @@ function regroupByStandings(){
   }
   lists.push(lasts.map(r=>r.id)); labels.push('Últimos');
   if(lists.some(l=>l.length<2)){ msg('Algún grupo quedaría con menos de 2 jugadores. No se reagrupa.'); return; }
-  if(!confirm('Se crearán grupos nuevos: Primeros, intermedios y Últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
+  if(!skipConfirm && !confirm('Se crearán grupos nuevos: Primeros, intermedios y Últimos. Los resultados actuales se conservan para imprimirlos. Se borrarán las eliminatorias. ¿Continuar?')) return;
   S.history=[...(S.history||[]),{label:`Fase de grupos ${(S.history||[]).length+1}`,groups:S.groups}];
   setGroupsFrom(lists,labels,true); tab('grupos');
   msg(`Reagrupado en ${lists.length} grupos: Primeros, ${km} intermedio(s) y Últimos.`);
+}
+/* Deshace la última reagrupación: vuelve a la fase anterior (con sus resultados) y reagrupa de nuevo */
+function rehacerReagrupacion(){
+  if(!S.history||!S.history.length){ msg('No hay una fase anterior a la que volver. Primero reagrupa por clasificación.'); return; }
+  const hayRes=S.groups&&S.groups.some(g=>g.matches.some(m=>m.sa!==null));
+  const texto=hayRes
+    ? 'Se descartará la reagrupación actual y se borrarán sus resultados. Los resultados de la fase anterior se conservan y se reagrupará de nuevo. ¿Continuar?'
+    : 'Se descartará la reagrupación actual y se reagrupará de nuevo con la fase anterior. ¿Continuar?';
+  if(!confirm(texto)) return;
+  const prev=S.history[S.history.length-1];
+  S.history=S.history.slice(0,-1);
+  S.groups=prev.groups;
+  S.koMain=null; S.koCons=null; S.third=null;
+  save();
+  regroupByStandings(true);
 }
 function renderAll(){ renderSettings(); renderPlayers(); renderGroups(); renderKO(); renderClas(); renderManual(); }
 
