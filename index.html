@@ -215,7 +215,7 @@ const DEF={name:'Torneo individual de tenis de mesa',seeds:4,advance:2,toWin:3,c
 let S=load();
 /* Nombres de fase anteriores -> nuevos, para torneos ya guardados */
 function migrateLabels(){
-  const map={'Fase T\u00edtulo':'FASE POR EL TÍTULO','Fase consolaci\u00f3n':'FASE DE CONSOLACIÓN'};
+  const map={'Primeros':'FASE POR EL TÍTULO','Últimos':'FASE DE CONSOLACIÓN','Fase T\u00edtulo':'FASE POR EL TÍTULO','Fase consolaci\u00f3n':'FASE DE CONSOLACIÓN'};
   const fix=gs=>(gs||[]).forEach(g=>{ if(g&&map[g.label]) g.label=map[g.label]; });
   fix(S.groups);
   (S.history||[]).forEach(h=>fix(h.groups));
