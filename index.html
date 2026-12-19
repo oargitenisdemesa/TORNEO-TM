@@ -446,7 +446,7 @@ function gameGrid(id,games,disabled){
     h+=`<div class="gm"><span class="gnum">Juego ${k+1}</span>`+
        `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-a${k}" value="${g[0]??''}"${dis} oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador A">`+
        `<span>-</span>`+
-       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-b${k}" value="${g[1]??''}"${dis} oninput="gridInput('${id}',${k})" aria-label="Juego ${k+1}, puntos jugador B">`+
+       `<input type="number" inputmode="numeric" min="0" max="50" id="${id}-b${k}" value="${g[1]??''}"${dis} oninput="gridInput('${id}',${k})" onblur="gridNext('${id}',${k})" onkeydown="if(event.key==='Enter'||(event.key==='Tab'&&!event.shiftKey)){ if(event.key==='Enter') event.preventDefault(); gridNext('${id}',${k}); }" aria-label="Juego ${k+1}, puntos jugador B">`+
        `</div>`;
   }
   return h+'</div>';
@@ -460,17 +460,20 @@ function gridText(id){
   return out.join(' ');
 }
 function gridInput(id,k){
-  const a=$(`${id}-a${k}`), b=$(`${id}-b${k}`);
-  // Si el juego queda completo, saltar al siguiente juego vacío
-  if(a.value!==''&&b.value!==''&&document.activeElement===b){
-    for(let j=k+1;j<ng();j++){
-      const na=$(`${id}-a${j}`);
-      if(na && na.value===''){ na.focus(); break; }
-    }
-  }
   const focusId=document.activeElement&&document.activeElement.id;
   const commit=GRID_COMMIT[id];
   if(commit) commit(focusId);
+}
+/* Salto al siguiente juego: solo al terminar en la casilla B (Enter o Tab) o al salir de ella,
+   y solo si el juego ya es válido. Así no salta al escribir el primer dígito. */
+function gridNext(id,k){
+  const a=$(`${id}-a${k}`), b=$(`${id}-b${k}`);
+  if(!a||!b||a.value===''||b.value==='') return;
+  if(!validGame(+a.value,+b.value)) return;
+  for(let j=k+1;j<ng();j++){
+    const na=$(`${id}-a${j}`);
+    if(na && na.value===''){ na.focus(); break; }
+  }
 }
 function saveGroupMatch(gi,mi,focusId){
   const m=S.groups[gi].matches[mi];
